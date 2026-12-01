@@ -91,6 +91,15 @@ func Start(ctx context.Context, cfg *config.Config, svc *streamers.Service, logg
 	s.AddHandler(b.onMemberRemove)
 	s.AddHandler(func(_ *discordgo.Session, _ *discordgo.Disconnect) {
 		b.setStatus(func(st *Status) { st.Connected = false })
+		logger.Printf("discord bot: disconnected, reconnecting")
+	})
+	// discordgo reconnects by itself; a resumed session sends Connect/Resumed, not Ready
+	s.AddHandler(func(_ *discordgo.Session, _ *discordgo.Connect) {
+		b.setStatus(func(st *Status) { st.Connected = true })
+	})
+	s.AddHandler(func(_ *discordgo.Session, _ *discordgo.Resumed) {
+		b.setStatus(func(st *Status) { st.Connected = true })
+		logger.Printf("discord bot: session resumed")
 	})
 	if err := s.Open(); err != nil {
 		// 4014 = "Server Members Intent" is off in the Developer Portal. It only powers the
