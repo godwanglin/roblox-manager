@@ -1,0 +1,7 @@
+# secrets: Open Cloud API key + dashboard token
+.env
+# backups + audit log (player data)
+data/
+backend/*.exe
+node_modules/
+frontend/dist/

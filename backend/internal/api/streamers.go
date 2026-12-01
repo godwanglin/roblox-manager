@@ -1,0 +1,296 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"time"
+
+	"hihu-dashboard/internal/streamers"
+)
+
+// SetStreamers plugs the streamer registry in (page "Streamer").
+func (s *Server) SetStreamers(svc *streamers.Service) { s.streamers = svc }
+
+func (s *Server) streamerSvc(w http.ResponseWriter) (*streamers.Service, bool) {
+	if s.streamers == nil {
+		writeErr(w, http.StatusServiceUnavailable, "streamer registry is not enabled")
+		return nil, false
+	}
+	return s.streamers, true
+}
+
+func streamerID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("user"), 10, 64)
+	if err != nil || id <= 0 {
+		writeErr(w, http.StatusBadRequest, "invalid user id")
+		return 0, false
+	}
+	return id, true
+}
+
+// GET /api/streamers/config: what the page needs to show the setup state (never the bot token).
+func (s *Server) streamerConfig(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.streamerSvc(w)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	out := map[string]any{
+		"store": s.cfg.StreamerStore, "topic": s.cfg.StreamerTopic, "groupId": s.cfg.StreamerGroupID,
+		"trackEvery": s.cfg.TrackInterval.String(), "roles": streamers.Roles,
+	}
+	if name, err := s.web.GroupName(ctx, s.cfg.StreamerGroupID); err == nil {
+		out["groupName"] = name
+	}
+	d := map[string]any{"configured": svc.Bot.Configured(), "guildId": svc.Bot.GuildID()}
+	if svc.Bot.Configured() {
+		if name, err := svc.Bot.GuildName(ctx); err == nil {
+			d["guildName"] = name
+		} else {
+			d["error"] = err.Error()
+		}
+	}
+	if svc.BotStatus != nil {
+		d["bot"] = svc.BotStatus()
+	}
+	d["category"], d["claimChannel"], d["liveChannel"] = s.cfg.DiscordCategory, s.cfg.DiscordClaim, s.cfg.DiscordLive
+	out["discord"] = d
+	out["universe"] = s.cfg.StreamerUniverse
+	out["liveEvery"] = s.cfg.LiveInterval.String()
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) listStreamers(w http.ResponseWriter, r *http.Request) {
+	u, ok := uni(w, r)
+	if !ok {
+		return
+	}
+	svc, ok := s.streamerSvc(w)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"streamers": svc.Store.List(u)})
+}
+
+// POST /check: validate without saving (the form calls it before registering).
+func (s *Server) checkStreamer(w http.ResponseWriter, r *http.Request) {
+	u, ok := uni(w, r)
+	if !ok {
+		return
+	}
+	svc, ok := s.streamerSvc(w)
+	if !ok {
+		return
+	}
+	var in streamers.Input
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	writeJSON(w, http.StatusOK, svc.Check(ctx, u, in))
+}
+
+func (s *Server) registerStreamer(w http.ResponseWriter, r *http.Request) {
+	u, ok := uni(w, r)
+	if !ok || !confirmed(w, r) {
+		return
+	}
+	svc, ok := s.streamerSvc(w)
+	if !ok {
+		return
+	}
+	var in streamers.Input
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	res, code := svc.Register(ctx, u, in, remote(r))
+	writeJSON(w, code, res)
+}
+
+func (s *Server) setStreamerRole(w http.ResponseWriter, r *http.Request) {
+	u, ok := uni(w, r)
+	if !ok || !confirmed(w, r) {
+		return
+	}
+	id, ok := streamerID(w, r)
+	if !ok {
+		return
+	}
+	svc, ok := s.streamerSvc(w)
+	if !ok {
+		return
+	}
+	var body struct {
+		Role string `json:"role"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	rec, err := svc.SetRole(r.Context(), u, id, body.Role, remote(r))
+	if err != nil {
+		streamerFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"record": rec})
+}
+
+func (s *Server) recheckStreamer(w http.ResponseWriter, r *http.Request) {
+	u, ok := uni(w, r)
+	if !ok {
+		return
+	}
+	id, ok := streamerID(w, r)
+	if !ok {
+		return
+	}
+	svc, ok := s.streamerSvc(w)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	rec, err := svc.Recheck(ctx, u, id, true)
+	if err != nil {
+		streamerFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"record": rec})
+}
+
+func (s *Server) removeStreamer(w http.ResponseWriter, r *http.Request) {
+	u, ok := uni(w, r)
+	if !ok || !confirmed(w, r) {
+		return
+	}
+	id, ok := streamerID(w, r)
+	if !ok {
+		return
+	}
+	svc, ok := s.streamerSvc(w)
+	if !ok {
+		return
+	}
+	if err := svc.Remove(r.Context(), u, id, remote(r)); err != nil {
+		streamerFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func streamerFail(w http.ResponseWriter, err error) {
+	if errors.Is(err, streamers.ErrBusy) {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeErr(w, http.StatusBadRequest, err.Error())
+}
+
+// ---------------------------------------------------------------- self-registrations (Discord)
+
+func (s *Server) listStreamerRequests(w http.ResponseWriter, r *http.Request) {
+	u, ok := uni(w, r)
+	if !ok {
+		return
+	}
+	svc, ok := s.streamerSvc(w)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"requests": svc.Requests.List(u), "pending": svc.Requests.PendingCount(u)})
+}
+
+func (s *Server) approveStreamerRequest(w http.ResponseWriter, r *http.Request) {
+	u, ok := uni(w, r)
+	if !ok || !confirmed(w, r) {
+		return
+	}
+	svc, ok := s.streamerSvc(w)
+	if !ok {
+		return
+	}
+	var body struct {
+		Role string `json:"role"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	rec, err := svc.Approve(ctx, u, r.PathValue("id"), body.Role, remote(r))
+	if err != nil {
+		streamerFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"record": rec})
+}
+
+func (s *Server) rejectStreamerRequest(w http.ResponseWriter, r *http.Request) {
+	u, ok := uni(w, r)
+	if !ok || !confirmed(w, r) {
+		return
+	}
+	svc, ok := s.streamerSvc(w)
+	if !ok {
+		return
+	}
+	var body struct {
+		Reason string `json:"reason"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	req, err := svc.Reject(u, r.PathValue("id"), body.Reason, remote(r))
+	if err != nil {
+		streamerFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"request": req})
+}
+
+// POST /api/streamers/bot/setup: find / create the bot's category + channels again.
+func (s *Server) streamerBotSetup(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.streamerSvc(w)
+	if !ok {
+		return
+	}
+	if svc.BotSetup == nil {
+		writeErr(w, http.StatusServiceUnavailable, "bot Discord tidak tersambung")
+		return
+	}
+	if err := svc.BotSetup(); err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "bot": svc.BotStatus()})
+}
+
+// GET /streamers-game: creator roles in the game that aren't registered here (?fresh=1 rescans).
+func (s *Server) listGameOnlyStreamers(w http.ResponseWriter, r *http.Request) {
+	u, ok := uni(w, r)
+	if !ok {
+		return
+	}
+	svc, ok := s.streamerSvc(w)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	list, err := svc.GameOnly(ctx, u, q(r, "fresh") == "1" || r.Header.Get("X-Refresh") == "1")
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"streamers": list})
+}

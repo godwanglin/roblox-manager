@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    /* Warna dasar: abu hangat, kontras lembut */
+    --bg:          #262624;
+    --sidebar:     #1f1e1d;
+    --surface:     #30302e;
+    --surface-2:   #3a3936;
+    --hover:       rgba(250, 249, 245, 0.05);
+    --active:      rgba(250, 249, 245, 0.09);
+    --border:      rgba(222, 220, 209, 0.10);
+    --border-2:    rgba(222, 220, 209, 0.18);
+
+    --text:        #f5f4ef;
+    --text-2:      #c2c0b6;
+    --text-3:      #8f8d85;
+
+    /* Satu aksen utama: clay/terakota */
+    --accent:      #d97757;
+    --accent-soft: rgba(217, 119, 87, 0.14);
+
+    --green:       #7fb88a;
+    --green-soft:  rgba(127, 184, 138, 0.13);
+    --red:         #e0857a;
+    --red-soft:    rgba(224, 133, 122, 0.13);
+    --amber:       #d9b26f;
+    --amber-soft:  rgba(217, 178, 111, 0.13);
+    --blue:        #8fb0d9;
+
+    --radius:      12px;
+    --radius-sm:   8px;
+    --sidebar-w:   248px;
+    --sidebar-w-collapsed: 68px;
+
+    --font:        "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-serif:  "Source Serif 4", Georgia, "Times New Roman", serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { color-scheme: dark; }
+  body {
+    font-family: var(--font);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: inherit; text-decoration: none; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  svg.i { width: 18px; height: 18px; flex-shrink: 0; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* ============ LAYOUT ============ */
+  .app { display: flex; min-height: 100vh; }
+
+  /* ============ SIDEBAR ============ */
+  .sidebar {
+    position: fixed; inset: 0 auto 0 0;
+    width: var(--sidebar-w);
+    background: var(--sidebar);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    padding: 14px 12px;
+    transition: width .22s ease, transform .22s ease;
+    z-index: 40;
+  }
+  .brand {
+    display: flex; align-items: center; gap: 10px;
+    padding: 6px 8px 18px;
+    white-space: nowrap; overflow: hidden;
+  }
+  .brand-logo {
+    width: 30px; height: 30px; border-radius: 8px;
+    background: var(--accent); color: #1f1e1d;
+    display: grid; place-items: center; flex-shrink: 0;
+    font-family: var(--font-serif); font-weight: 500; font-size: 17px;
+  }
+  .brand-name { font-family: var(--font-serif); font-size: 18px; font-weight: 500; letter-spacing: -0.01em; }
+
+  .nav-label {
+    font-size: 11.5px; color: var(--text-3);
+    padding: 14px 10px 6px; white-space: nowrap;
+  }
+  .nav { display: flex; flex-direction: column; gap: 2px; }
+  .nav a {
+    display: flex; align-items: center; gap: 11px;
+    padding: 8px 10px; border-radius: var(--radius-sm);
+    color: var(--text-2); white-space: nowrap; overflow: hidden;
+    transition: background .15s, color .15s;
+  }
+  .nav a:hover { background: var(--hover); color: var(--text); }
+  .nav a.active { background: var(--active); color: var(--text); }
+  .nav a .badge {
+    margin-left: auto; font-size: 11px; padding: 1px 7px;
+    border-radius: 99px; background: var(--accent-soft); color: var(--accent);
+  }
+
+  .sidebar-footer { margin-top: auto; border-top: 1px solid var(--border); padding-top: 12px; }
+  .user {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px; border-radius: var(--radius-sm);
+    white-space: nowrap; overflow: hidden;
+  }
+  .user:hover { background: var(--hover); }
+  .avatar {
+    width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0;
+    background: var(--surface-2); color: var(--text);
+    display: grid; place-items: center; font-size: 12.5px; font-weight: 500;
+  }
+  .user-name { font-size: 13.5px; font-weight: 500; }
+  .user-mail { font-size: 12px; color: var(--text-3); }
+
+  /* Collapsed (desktop) */
+  .app.collapsed .sidebar { width: var(--sidebar-w-collapsed); }
+  .app.collapsed .brand-name,
+  .app.collapsed .nav-label,
+  .app.collapsed .nav a span,
+  .app.collapsed .nav a .badge,
+  .app.collapsed .user-info { display: none; }
+  .app.collapsed .nav a { justify-content: center; }
+  .app.collapsed .brand, .app.collapsed .user { justify-content: center; }
+  .app.collapsed .main { margin-left: var(--sidebar-w-collapsed); }
+
+  /* ============ MAIN ============ */
+  .main { flex: 1; margin-left: var(--sidebar-w); min-width: 0; transition: margin-left .22s ease; }
+
+  .topbar {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 28px;
+    background: rgba(38, 38, 36, 0.85);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+  }
+  .icon-btn {
+    width: 36px; height: 36px; border-radius: var(--radius-sm);
+    display: grid; place-items: center; color: var(--text-2);
+    position: relative; transition: background .15s, color .15s;
+  }
+  .icon-btn:hover { background: var(--hover); color: var(--text); }
+  .icon-btn .dot {
+    position: absolute; top: 8px; right: 9px; width: 7px; height: 7px;
+    border-radius: 50%; background: var(--accent); border: 2px solid var(--bg);
+  }
+  .search {
+    flex: 1; max-width: 420px;
+    display: flex; align-items: center; gap: 8px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); padding: 0 12px; height: 38px;
+    color: var(--text-3); transition: border-color .15s;
+  }
+  .search:focus-within { border-color: var(--border-2); }
+  .search input {
+    flex: 1; background: none; border: 0; outline: none;
+    color: var(--text); font: inherit;
+  }
+  .search input::placeholder { color: var(--text-3); }
+  .kbd {
+    font-size: 11px; color: var(--text-3);
+    border: 1px solid var(--border-2); border-radius: 5px; padding: 1px 6px;
+  }
+  .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+
+  .content { padding: 28px; max-width: 1320px; margin: 0 auto; }
+
+  .page-head {
+    display: flex; align-items: flex-end; justify-content: space-between;
+    gap: 16px; flex-wrap: wrap; margin-bottom: 24px;
+  }
+  .page-head h1 {
+    font-family: var(--font-serif); font-weight: 500;
+    font-size: 28px; letter-spacing: -0.015em; line-height: 1.2;
+  }
+  .page-head p { color: var(--text-2); margin-top: 4px; }
+
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    height: 36px; padding: 0 14px; border-radius: var(--radius-sm);
+    font-weight: 500; font-size: 13.5px;
+    transition: background .15s, border-color .15s;
+  }
+  .btn-ghost { border: 1px solid var(--border-2); color: var(--text); }
+  .btn-ghost:hover { background: var(--hover); }
+  .btn-primary { background: var(--text); color: #1f1e1d; }
+  .btn-primary:hover { background: #e3e1d8; }
+  .actions { display: flex; gap: 8px; }
+
+  /* ============ CARDS ============ */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+  }
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; margin-bottom: 16px;
+  }
+  .card-title { font-size: 15px; font-weight: 500; }
+  .card-sub { font-size: 12.5px; color: var(--text-3); margin-top: 2px; }
+
+  .grid-kpi { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+  .kpi-top { display: flex; align-items: center; justify-content: space-between; color: var(--text-2); font-size: 13px; }
+  .kpi-icon {
+    width: 32px; height: 32px; border-radius: 8px;
+    display: grid; place-items: center; background: var(--surface-2); color: var(--text-2);
+  }
+  .kpi-value { font-size: 26px; font-weight: 500; letter-spacing: -0.02em; margin: 14px 0 6px; }
+  .kpi-foot { font-size: 12.5px; color: var(--text-3); display: flex; align-items: center; gap: 6px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 3px;
+    font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 99px;
+  }
+  .pill.up { background: var(--green-soft); color: var(--green); }
+  .pill.down { background: var(--red-soft); color: var(--red); }
+  .pill.wait { background: var(--amber-soft); color: var(--amber); }
+
+  .grid-main { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
+
+  /* Segmented control */
+  .seg { display: flex; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 3px; }
+  .seg button { padding: 4px 10px; border-radius: 6px; font-size: 12.5px; color: var(--text-3); }
+  .seg button.on { background: var(--surface-2); color: var(--text); }
+
+  /* Chart */
+  .chart-wrap { position: relative; height: 260px; }
+  .chart-wrap svg { width: 100%; height: 100%; display: block; overflow: visible; }
+  .chart-tip {
+    position: absolute; pointer-events: none; opacity: 0;
+    background: var(--sidebar); border: 1px solid var(--border-2);
+    border-radius: var(--radius-sm); padding: 8px 10px; font-size: 12px;
+    transform: translate(-50%, -110%); transition: opacity .12s; white-space: nowrap;
+  }
+  .chart-tip b { display: block; font-size: 14px; font-weight: 500; }
+  .legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--text-2); margin-top: 10px; }
+  .legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+
+  /* Progress list */
+  .goal { margin-bottom: 18px; }
+  .goal:last-child { margin-bottom: 0; }
+  .goal-row { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 8px; }
+  .goal-row span:last-child { color: var(--text-3); }
+  .bar { height: 6px; background: var(--surface-2); border-radius: 99px; overflow: hidden; }
+  .bar > div { height: 100%; border-radius: 99px; }
+
+  .divider { height: 1px; background: var(--border); margin: 20px 0; }
+  .mini-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .mini-stats div { background: var(--bg); border-radius: var(--radius-sm); padding: 12px; }
+  .mini-stats small { color: var(--text-3); font-size: 12px; }
+  .mini-stats p { font-size: 18px; font-weight: 500; margin-top: 2px; }
+
+  /* Table */
+  .table-wrap { overflow-x: auto; margin: 0 -20px -20px; }
+  table { width: 100%; border-collapse: collapse; min-width: 640px; }
+  th {
+    text-align: left; font-weight: 500; font-size: 12.5px; color: var(--text-3);
+    padding: 10px 20px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+  }
+  td { padding: 13px 20px; border-bottom: 1px solid var(--border); color: var(--text-2); }
+  tr:last-child td { border-bottom: 0; }
+  tbody tr { transition: background .12s; }
+  tbody tr:hover { background: var(--hover); }
+  .cust { display: flex; align-items: center; gap: 10px; color: var(--text); }
+  .cust .avatar { width: 28px; height: 28px; font-size: 11px; }
+  td.num { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
+  th.num { text-align: right; }
+
+  .grid-bottom { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; }
+
+  /* Activity */
+  .activity { list-style: none; }
+  .activity li { display: flex; gap: 12px; padding: 10px 0; }
+  .activity li + li { border-top: 1px solid var(--border); }
+  .act-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 7px; flex-shrink: 0; }
+  .activity p { font-size: 13.5px; color: var(--text-2); }
+  .activity p b { color: var(--text); font-weight: 500; }
+  .activity small { font-size: 12px; color: var(--text-3); }
+
+  /* Overlay mobile */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.5);
+    opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 30;
+  }
+
+  /* ============ RESPONSIVE ============ */
+  @media (max-width: 1100px) {
+    .grid-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-main, .grid-bottom { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 820px) {
+    .sidebar { transform: translateX(-100%); width: var(--sidebar-w) !important; }
+    .main, .app.collapsed .main { margin-left: 0; }
+    .app.mobile-open .sidebar { transform: translateX(0); }
+    .app.mobile-open .overlay { opacity: 1; pointer-events: auto; }
+    .app.collapsed .brand-name, .app.collapsed .nav-label,
+    .app.collapsed .nav a span, .app.collapsed .nav a .badge,
+    .app.collapsed .user-info { display: revert; }
+    .topbar { padding: 10px 16px; }
+    .content { padding: 20px 16px; }
+    .kbd { display: none; }
+  }
+  @media (max-width: 520px) {
+    .grid-kpi { grid-template-columns: minmax(0, 1fr); }
+    .page-head h1 { font-size: 24px; }
+    .search { display: none; }
+  }
+
+  /* Scrollbar halus */
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--surface-2); border-radius: 10px; border: 3px solid var(--bg); }
+  ::-webkit-scrollbar-track { background: transparent; }
+</style>
+</head>
+<body>
+
+<!-- Ikon SVG (sprite) -->
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+  <symbol id="i-cart" viewBox="0 0 24 24"><circle cx="9" cy="20" r="1.3"/><circle cx="18" cy="20" r="1.3"/><path d="M2 3h3l2.6 12.2a1.5 1.5 0 0 0 1.5 1.2h8.6a1.5 1.5 0 0 0 1.5-1.1L21 8H6"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/></symbol>
+  <symbol id="i-msg" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></symbol>
+  <symbol id="i-cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 4.9.8c0 1.7-2.4 2.2-2.4 3.7M12 17h.01"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M20 7V5a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V6"/><path d="M17 13.5h.01"/></symbol>
+  <symbol id="i-trend" viewBox="0 0 24 24"><path d="m3 17 6-6 4 4 8-8M15 7h6v6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+</svg>
+
+<div class="app" id="app">
+
+  <!-- ============ SIDEBAR ============ -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-logo">N</div>
+      <div class="brand-name">Nusantara</div>
+    </div>
+
+    <nav class="nav">
+      <a href="#" class="active"><svg class="i"><use href="#i-home"/></svg><span>Overview</span></a>
+      <a href="#"><svg class="i"><use href="#i-chart"/></svg><span>Analitik</span></a>
+      <a href="#"><svg class="i"><use href="#i-cart"/></svg><span>Pesanan</span><em class="badge">12</em></a>
+      <a href="#"><svg class="i"><use href="#i-box"/></svg><span>Produk</span></a>
+      <a href="#"><svg class="i"><use href="#i-users"/></svg><span>Pelanggan</span></a>
+      <a href="#"><svg class="i"><use href="#i-msg"/></svg><span>Pesan</span><em class="badge">3</em></a>
+    </nav>
+
+    <div class="nav-label">Lainnya</div>
+    <nav class="nav">
+      <a href="#"><svg class="i"><use href="#i-cog"/></svg><span>Pengaturan</span></a>
+      <a href="#"><svg class="i"><use href="#i-help"/></svg><span>Bantuan</span></a>
+    </nav>
+
+    <div class="sidebar-footer">
+      <a href="#" class="user">
+        <div class="avatar">RA</div>
+        <div class="user-info">
+          <div class="user-name">Rina Anjani</div>
+          <div class="user-mail">rina@nusantara.id</div>
+        </div>
+      </a>
+    </div>
+  </aside>
+
+  <div class="overlay" id="overlay"></div>
+
+  <!-- ============ MAIN ============ -->
+  <main class="main">
+    <header class="topbar">
+      <button class="icon-btn" id="toggle" aria-label="Buka/tutup sidebar"><svg class="i"><use href="#i-menu"/></svg></button>
+      <label class="search">
+        <svg class="i" style="width:16px;height:16px"><use href="#i-search"/></svg>
+        <input type="text" placeholder="Cari pesanan, produk, pelanggan…">
+        <span class="kbd">⌘K</span>
+      </label>
+      <div class="topbar-right">
+        <button class="icon-btn" aria-label="Notifikasi"><svg class="i"><use href="#i-bell"/></svg><span class="dot"></span></button>
+        <div class="avatar" style="margin-left:6px">RA</div>
+      </div>
+    </header>
+
+    <div class="content">
+      <div class="page-head">
+        <div>
+          <h1 id="greet">Selamat datang, Rina</h1>
+          <p>Ringkasan performa toko kamu dalam 30 hari terakhir.</p>
+        </div>
+        <div class="actions">
+          <button class="btn btn-ghost"><svg class="i" style="width:16px;height:16px"><use href="#i-dl"/></svg>Ekspor</button>
+          <button class="btn btn-primary"><svg class="i" style="width:16px;height:16px"><use href="#i-plus"/></svg>Produk baru</button>
+        </div>
+      </div>
+
+      <!-- KPI -->
+      <section class="grid-kpi">
+        <div class="card">
+          <div class="kpi-top">Pendapatan <div class="kpi-icon"><svg class="i" style="width:16px;height:16px"><use href="#i-wallet"/></svg></div></div>
+          <div class="kpi-value">Rp 128,4 jt</div>
+          <div class="kpi-foot"><span class="pill up">↑ 12,5%</span> dari bulan lalu</div>
+        </div>
+        <div class="card">
+          <div class="kpi-top">Pesanan <div class="kpi-icon"><svg class="i" style="width:16px;height:16px"><use href="#i-cart"/></svg></div></div>
+          <div class="kpi-value">2.384</div>
+          <div class="kpi-foot"><span class="pill up">↑ 8,2%</span> dari bulan lalu</div>
+        </div>
+        <div class="card">
+          <div class="kpi-top">Pelanggan baru <div class="kpi-icon"><svg class="i" style="width:16px;height:16px"><use href="#i-users"/></svg></div></div>
+          <div class="kpi-value">642</div>
+          <div class="kpi-foot"><span class="pill down">↓ 3,1%</span> dari bulan lalu</div>
+        </div>
+        <div class="card">
+          <div class="kpi-top">Konversi <div class="kpi-icon"><svg class="i" style="width:16px;height:16px"><use href="#i-trend"/></svg></div></div>
+          <div class="kpi-value">3,72%</div>
+          <div class="kpi-foot"><span class="pill up">↑ 0,4%</span> dari bulan lalu</div>
+        </div>
+      </section>
+
+      <!-- Chart + target -->
+      <section class="grid-main">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Pendapatan</div>
+              <div class="card-sub">Perbandingan dengan periode sebelumnya</div>
+            </div>
+            <div class="seg" id="range">
+              <button data-r="7">7H</button>
+              <button data-r="30" class="on">30H</button>
+              <button data-r="90">90H</button>
+            </div>
+          </div>
+          <div class="chart-wrap" id="chart">
+            <div class="chart-tip" id="tip"></div>
+          </div>
+          <div class="legend">
+            <span><i style="background:var(--accent)"></i>Periode ini</span>
+            <span><i style="background:var(--text-3)"></i>Periode sebelumnya</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Target bulanan</div>
+              <div class="card-sub">November 2026</div>
+            </div>
+            <button class="icon-btn" aria-label="Opsi"><svg class="i"><use href="#i-more"/></svg></button>
+          </div>
+          <div class="goal">
+            <div class="goal-row"><span>Pendapatan</span><span>86%</span></div>
+            <div class="bar"><div style="width:86%;background:var(--accent)"></div></div>
+          </div>
+          <div class="goal">
+            <div class="goal-row"><span>Pesanan</span><span>72%</span></div>
+            <div class="bar"><div style="width:72%;background:var(--green)"></div></div>
+          </div>
+          <div class="goal">
+            <div class="goal-row"><span>Pelanggan baru</span><span>54%</span></div>
+            <div class="bar"><div style="width:54%;background:var(--blue)"></div></div>
+          </div>
+          <div class="goal">
+            <div class="goal-row"><span>Ulasan positif</span><span>91%</span></div>
+            <div class="bar"><div style="width:91%;background:var(--amber)"></div></div>
+          </div>
+          <div class="divider"></div>
+          <div class="mini-stats">
+            <div><small>Rata-rata order</small><p>Rp 53.860</p></div>
+            <div><small>Pengembalian</small><p>1,8%</p></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Table + activity -->
+      <section class="grid-bottom">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Pesanan terbaru</div>
+              <div class="card-sub">6 transaksi terakhir</div>
+            </div>
+            <a href="#" class="btn btn-ghost" style="height:32px">Lihat semua</a>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Pelanggan</th><th>ID</th><th>Tanggal</th><th>Status</th><th class="num">Total</th></tr>
+              </thead>
+              <tbody id="orders"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">Aktivitas</div>
+          </div>
+          <ul class="activity">
+            <li><span class="act-dot" style="background:var(--green)"></span><div><p><b>Budi S.</b> menyelesaikan pembayaran Rp 450.000</p><small>2 menit lalu</small></div></li>
+            <li><span class="act-dot" style="background:var(--accent)"></span><div><p>Stok <b>Kopi Gayo 250g</b> tersisa 8</p><small>18 menit lalu</small></div></li>
+            <li><span class="act-dot" style="background:var(--blue)"></span><div><p><b>Sari W.</b> memberi ulasan bintang 5</p><small>1 jam lalu</small></div></li>
+            <li><span class="act-dot" style="background:var(--amber)"></span><div><p>Pesanan <b>#INV-2391</b> menunggu konfirmasi</p><small>3 jam lalu</small></div></li>
+            <li><span class="act-dot" style="background:var(--text-3)"></span><div><p>Laporan mingguan siap diunduh</p><small>Kemarin</small></div></li>
+          </ul>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script>
+  /* ---------- Sidebar toggle ---------- */
+  const app = document.getElementById('app');
+  const isMobile = () => window.matchMedia('(max-width: 820px)').matches;
+  document.getElementById('toggle').addEventListener('click', () => {
+    if (isMobile()) app.classList.toggle('mobile-open');
+    else app.classList.toggle('collapsed');
+  });
+  document.getElementById('overlay').addEventListener('click', () => app.classList.remove('mobile-open'));
+
+  document.querySelectorAll('.nav a').forEach(a => a.addEventListener('click', e => {
+    e.preventDefault();
+    document.querySelectorAll('.nav a').forEach(x => x.classList.remove('active'));
+    a.classList.add('active');
+    if (isMobile()) app.classList.remove('mobile-open');
+  }));
+
+  /* ---------- Sapaan sesuai jam ---------- */
+  const h = new Date().getHours();
+  const sapa = h < 11 ? 'Selamat pagi' : h < 15 ? 'Selamat siang' : h < 19 ? 'Selamat sore' : 'Selamat malam';
+  document.getElementById('greet').textContent = sapa + ', Rina';
+
+  /* ---------- Tabel pesanan ---------- */
+  const orders = [
+    ['Budi Santoso', 'BS', '#INV-2396', '27 Nov 2026', 'Lunas', 450000],
+    ['Sari Wulandari', 'SW', '#INV-2395', '27 Nov 2026', 'Lunas', 1275000],
+    ['Andi Pratama', 'AP', '#INV-2394', '26 Nov 2026', 'Diproses', 320000],
+    ['Dewi Lestari', 'DL', '#INV-2393', '26 Nov 2026', 'Lunas', 89000],
+    ['Rizky Hidayat', 'RH', '#INV-2392', '25 Nov 2026', 'Batal', 610000],
+    ['Maya Putri', 'MP', '#INV-2391', '25 Nov 2026', 'Diproses', 235000],
+  ];
+  const cls = { 'Lunas': 'up', 'Diproses': 'wait', 'Batal': 'down' };
+  const rp = n => 'Rp ' + n.toLocaleString('id-ID');
+  document.getElementById('orders').innerHTML = orders.map(o => `
+    <tr>
+      <td><div class="cust"><div class="avatar">${o[1]}</div>${o[0]}</div></td>
+      <td>${o[2]}</td>
+      <td>${o[3]}</td>
+      <td><span class="pill ${cls[o[4]]}">${o[4]}</span></td>
+      <td class="num">${rp(o[5])}</td>
+    </tr>`).join('');
+
+  /* ---------- Chart (SVG, tanpa library) ---------- */
+  const chartEl = document.getElementById('chart');
+  const tip = document.getElementById('tip');
+
+  function genData(n, base, seed) {
+    let v = base, out = [], s = seed;
+    for (let i = 0; i < n; i++) {
+      s = (s * 9301 + 49297) % 233280;
+      v += (s / 233280 - 0.45) * base * 0.12;
+      v = Math.max(base * 0.55, v);
+      out.push(Math.round(v));
+    }
+    return out;
+  }
+
+  function smoothPath(pts) {
+    let d = `M${pts[0][0]},${pts[0][1]}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x0, y0] = pts[i - 1] || pts[i], [x1, y1] = pts[i], [x2, y2] = pts[i + 1], [x3, y3] = pts[i + 2] || pts[i + 1];
+      const c1x = x1 + (x2 - x0) / 6, c1y = y1 + (y2 - y0) / 6;
+      const c2x = x2 - (x3 - x1) / 6, c2y = y2 - (y3 - y1) / 6;
+      d += ` C${c1x},${c1y} ${c2x},${c2y} ${x2},${y2}`;
+    }
+    return d;
+  }
+
+  function drawChart(days) {
+    chartEl.querySelectorAll('svg').forEach(s => s.remove());
+    const cur = genData(days, 4200000, days * 7 + 3);
+    const prev = genData(days, 3700000, days * 13 + 11);
+    const W = chartEl.clientWidth, H = chartEl.clientHeight;
+    const pad = { l: 44, r: 8, t: 10, b: 26 };
+    const max = Math.max(...cur, ...prev) * 1.1;
+    const x = i => pad.l + (i / (days - 1)) * (W - pad.l - pad.r);
+    const y = v => pad.t + (1 - v / max) * (H - pad.t - pad.b);
+
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+    let g = '';
+    for (let i = 0; i <= 4; i++) {
+      const v = (max / 4) * i, yy = y(v);
+      g += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${yy}" y2="${yy}" stroke="rgba(222,220,209,0.07)"/>`;
+      g += `<text x="${pad.l - 10}" y="${yy + 4}" text-anchor="end" fill="#8f8d85" font-size="11">${(v / 1e6).toFixed(1)}jt</text>`;
+    }
+    const step = Math.ceil(days / 6);
+    for (let i = 0; i < days; i += step) {
+      g += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle" fill="#8f8d85" font-size="11">H-${days - i}</text>`;
+    }
+
+    const pc = cur.map((v, i) => [x(i), y(v)]);
+    const pp = prev.map((v, i) => [x(i), y(v)]);
+    const area = smoothPath(pc) + ` L${x(days - 1)},${H - pad.b} L${pad.l},${H - pad.b} Z`;
+
+    svg.innerHTML = `
+      <defs>
+        <linearGradient id="fillG" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stop-color="#d97757" stop-opacity=".22"/>
+          <stop offset="1" stop-color="#d97757" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+      ${g}
+      <path d="${smoothPath(pp)}" fill="none" stroke="#8f8d85" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <path d="${area}" fill="url(#fillG)"/>
+      <path d="${smoothPath(pc)}" fill="none" stroke="#d97757" stroke-width="2.2"/>
+      <line id="hl" y1="${pad.t}" y2="${H - pad.b}" stroke="rgba(222,220,209,0.2)" opacity="0"/>
+      <circle id="hd" r="4.5" fill="#d97757" stroke="#30302e" stroke-width="2" opacity="0"/>
+      <rect x="${pad.l}" y="0" width="${W - pad.l - pad.r}" height="${H}" fill="transparent" id="hit"/>`;
+    chartEl.appendChild(svg);
+
+    const hl = svg.querySelector('#hl'), hd = svg.querySelector('#hd');
+    svg.querySelector('#hit').addEventListener('mousemove', e => {
+      const r = svg.getBoundingClientRect();
+      const i = Math.max(0, Math.min(days - 1, Math.round(((e.clientX - r.left - pad.l) / (W - pad.l - pad.r)) * (days - 1))));
+      hl.setAttribute('x1', x(i)); hl.setAttribute('x2', x(i)); hl.setAttribute('opacity', 1);
+      hd.setAttribute('cx', x(i)); hd.setAttribute('cy', y(cur[i])); hd.setAttribute('opacity', 1);
+      tip.innerHTML = `<span style="color:#8f8d85">H-${days - i}</span><b>${rp(cur[i])}</b><span style="color:#8f8d85">Sebelumnya ${rp(prev[i])}</span>`;
+      tip.style.left = x(i) + 'px'; tip.style.top = y(cur[i]) + 'px'; tip.style.opacity = 1;
+    });
+    svg.querySelector('#hit').addEventListener('mouseleave', () => {
+      hl.setAttribute('opacity', 0); hd.setAttribute('opacity', 0); tip.style.opacity = 0;
+    });
+  }
+
+  let range = 30;
+  document.querySelectorAll('#range button').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('#range button').forEach(x => x.classList.remove('on'));
+    b.classList.add('on'); range = +b.dataset.r; drawChart(range);
+  }));
+  drawChart(range);
+  let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => drawChart(range), 120); });
+</script>
+</body>
+</html>

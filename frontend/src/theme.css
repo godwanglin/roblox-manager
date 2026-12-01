@@ -1,0 +1,167 @@
+/* =========================================================
+   1. TOKEN MENTAH — ubah warna HANYA di sini (THEME.md)
+   ========================================================= */
+:root {
+  color-scheme: dark;
+
+  /* Permukaan (dari paling gelap ke paling terang) */
+  --sidebar:        #1f1e1d;
+  --canvas:         #262624;
+  --surface:        #30302e;
+  --surface-2:      #3a3936;
+  --popover:        #1f1e1d;
+
+  /* Interaksi */
+  --hover:          rgba(250, 249, 245, 0.05);
+  --active:         rgba(250, 249, 245, 0.09);
+
+  /* Garis */
+  --line:           rgba(222, 220, 209, 0.10);
+  --line-strong:    rgba(222, 220, 209, 0.18);
+
+  /* Teks */
+  --fg:             #f5f4ef;
+  --fg-muted:       #c2c0b6;
+  --fg-subtle:      #8f8d85;
+  --fg-inverse:     #1f1e1d;
+
+  /* Aksen utama (terakota) */
+  --accent:         #d97757;
+  --accent-hover:   #c96a4b;
+  --accent-soft:    rgba(217, 119, 87, 0.14);
+
+  /* Tombol primary (krem di atas gelap) */
+  --primary:        #f5f4ef;
+  --primary-hover:  #e3e1d8;
+
+  /* Status */
+  --success:        #7fb88a;
+  --success-soft:   rgba(127, 184, 138, 0.13);
+  --danger:         #e0857a;
+  --danger-soft:    rgba(224, 133, 122, 0.13);
+  --warning:        #d9b26f;
+  --warning-soft:   rgba(217, 178, 111, 0.13);
+  --info:           #8fb0d9;
+  --info-soft:      rgba(143, 176, 217, 0.13);
+
+  /* Overlay */
+  --overlay:        rgba(0, 0, 0, 0.5);
+
+  /* Grafik: garis grid */
+  --grid:           rgba(222, 220, 209, 0.07);
+
+  /* Ukuran layout */
+  --sidebar-w:            248px;
+  --sidebar-w-collapsed:  68px;
+}
+
+/* =========================================================
+   2. PEMETAAN KE TAILWIND — jangan tulis warna mentah di sini
+   ========================================================= */
+@theme inline {
+  --color-sidebar:        var(--sidebar);
+  --color-canvas:         var(--canvas);
+  --color-surface:        var(--surface);
+  --color-surface-2:      var(--surface-2);
+  --color-popover:        var(--popover);
+  --color-hover:          var(--hover);
+  --color-active:         var(--active);
+  --color-line:           var(--line);
+  --color-line-strong:    var(--line-strong);
+  --color-fg:             var(--fg);
+  --color-fg-muted:       var(--fg-muted);
+  --color-fg-subtle:      var(--fg-subtle);
+  --color-fg-inverse:     var(--fg-inverse);
+  --color-accent:         var(--accent);
+  --color-accent-hover:   var(--accent-hover);
+  --color-accent-soft:    var(--accent-soft);
+  --color-primary:        var(--primary);
+  --color-primary-hover:  var(--primary-hover);
+  --color-success:        var(--success);
+  --color-success-soft:   var(--success-soft);
+  --color-danger:         var(--danger);
+  --color-danger-soft:    var(--danger-soft);
+  --color-warning:        var(--warning);
+  --color-warning-soft:   var(--warning-soft);
+  --color-info:           var(--info);
+  --color-info-soft:      var(--info-soft);
+  --color-overlay:        var(--overlay);
+  --color-grid:           var(--grid);
+
+  --font-sans:  "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --font-mono:  ui-monospace, "Cascadia Code", "Consolas", monospace;
+
+  --radius-control: 8px;
+  --radius-card:    12px;
+
+  --spacing-sidebar:           var(--sidebar-w);
+  --spacing-sidebar-collapsed: var(--sidebar-w-collapsed);
+}
+
+/* =========================================================
+   3. BASE
+   ========================================================= */
+@layer base {
+  html { background-color: var(--canvas); }
+  body { @apply bg-canvas text-fg font-sans text-sm antialiased; }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+
+  ::selection { background-color: var(--accent-soft); color: var(--fg); }
+
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: var(--surface-2);
+    border-radius: 10px;
+    border: 3px solid var(--canvas);
+  }
+}
+
+/* =========================================================
+   4. KOMPONEN (dipakai berulang)
+   ========================================================= */
+@layer components {
+  .nav-item {
+    @apply flex items-center gap-2.5 overflow-hidden whitespace-nowrap rounded-control px-2.5 py-2
+           text-fg-muted transition-colors duration-150 hover:bg-hover hover:text-fg;
+  }
+  .nav-item.is-active { @apply bg-active text-fg; }
+
+  .btn         { @apply inline-flex h-9 items-center justify-center gap-2 rounded-control px-3.5 text-[13.5px] font-medium whitespace-nowrap transition-colors duration-150 disabled:opacity-50; }
+  .btn-sm      { @apply h-8 px-3 text-[13px]; }
+  .btn-primary { @apply bg-primary text-fg-inverse hover:bg-primary-hover; }
+  .btn-accent  { @apply bg-accent text-fg-inverse hover:bg-accent-hover; }
+  .btn-ghost   { @apply border border-line-strong text-fg hover:bg-hover; }
+  .btn-danger  { @apply bg-danger-soft text-danger hover:bg-danger hover:text-fg-inverse; }
+  .icon-btn    { @apply grid size-9 shrink-0 place-items-center rounded-control text-fg-muted transition-colors duration-150 hover:bg-hover hover:text-fg disabled:opacity-50; }
+
+  .pill         { @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap; }
+  .pill-success { @apply bg-success-soft text-success; }
+  .pill-danger  { @apply bg-danger-soft text-danger; }
+  .pill-warning { @apply bg-warning-soft text-warning; }
+  .pill-info    { @apply bg-info-soft text-info; }
+  .pill-accent  { @apply bg-accent-soft text-accent; }
+  .pill-neutral { @apply bg-surface-2 text-fg-muted; }
+
+  .input {
+    @apply h-9 w-full rounded-control border border-line bg-surface px-3 text-fg
+           placeholder:text-fg-subtle outline-none transition-colors duration-150
+           focus:border-line-strong focus:ring-2 focus:ring-accent-soft;
+  }
+  .textarea {
+    @apply w-full rounded-control border border-line bg-canvas p-3 font-mono text-[12.5px] leading-relaxed text-fg
+           placeholder:text-fg-subtle outline-none transition-colors duration-150
+           focus:border-line-strong focus:ring-2 focus:ring-accent-soft;
+  }
+  .label { @apply mb-1.5 block text-[13px] text-fg-muted; }
+
+  .card       { @apply rounded-card border border-line bg-surface p-5; }
+  .card-title { @apply text-[15px] font-medium; }
+  .card-sub   { @apply mt-0.5 text-[12.5px] text-fg-subtle; }
+
+  .th { @apply px-5 py-2.5 text-left text-[12.5px] font-medium text-fg-subtle; }
+  .td { @apply px-5 py-3 text-fg-muted; }
+  .row { @apply border-b border-line transition-colors last:border-0 hover:bg-hover; }
+}
