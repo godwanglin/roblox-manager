@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
@@ -668,6 +669,47 @@ func (s *Server) snapshotEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, l)
+}
+
+// downloadStoreFile streams one store file of a snapshot as a file download.
+func (s *Server) downloadStoreFile(w http.ResponseWriter, r *http.Request) {
+	u, snap, file := r.PathValue("u"), r.PathValue("snap"), q(r, "file")
+	path, err := s.bk.StoreFilePath(u, snap, file)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "file tidak ada di snapshot ini")
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	name := fmt.Sprintf("backup-%s-%s-%s", u, snap, file)
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
+	http.ServeContent(w, r, name, st.ModTime(), f)
+}
+
+// downloadSnapshot streams a whole snapshot (manifest + store files) as a zip.
+func (s *Server) downloadSnapshot(w http.ResponseWriter, r *http.Request) {
+	u, snap := r.PathValue("u"), r.PathValue("snap")
+	if _, err := s.bk.Manifest(u, snap); err != nil {
+		writeErr(w, http.StatusNotFound, "snapshot tidak ditemukan")
+		return
+	}
+	name := fmt.Sprintf("backup-%s-%s.zip", u, snap)
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
+	if err := s.bk.WriteZip(w, u, snap); err != nil {
+		// headers are already on the wire, so all that is left is a log line
+		s.logger.Printf("zip %s/%s: %v", u, snap, err)
+	}
 }
 
 // restoreEntry body: {"file": "<store file>", "store": "<data store name>", "scope": "global", "key": "..."}

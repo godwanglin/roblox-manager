@@ -10,11 +10,13 @@
 package backup
 
 import (
+	"archive/zip"
 	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -462,6 +464,66 @@ func (m *Manager) snapDir(universe, snapshot string) (string, error) {
 		return "", fmt.Errorf("invalid universe or snapshot")
 	}
 	return filepath.Join(m.root, universe, snapshot), nil
+}
+
+// StoreFilePath validates a store file name and returns its path, so the API can stream
+// one .ndjson file to the browser.
+func (m *Manager) StoreFilePath(universe, snapshot, file string) (string, error) {
+	dir, err := m.snapDir(universe, snapshot)
+	if err != nil {
+		return "", err
+	}
+	if file == "" || strings.ContainsAny(file, `/\`) || !strings.HasSuffix(file, ".ndjson") {
+		return "", fmt.Errorf("invalid store file")
+	}
+	return filepath.Join(dir, file), nil
+}
+
+// WriteZip streams a whole snapshot (manifest + every store file) as a zip archive.
+func (m *Manager) WriteZip(w io.Writer, universe, snapshot string) error {
+	dir, err := m.snapDir(universe, snapshot)
+	if err != nil {
+		return err
+	}
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	zw := zip.NewWriter(w)
+	for _, e := range ents {
+		if e.IsDir() || strings.HasSuffix(e.Name(), ".partial") {
+			continue
+		}
+		if err := zipOne(zw, filepath.Join(dir, e.Name()), e.Name()); err != nil {
+			zw.Close()
+			return err
+		}
+	}
+	return zw.Close()
+}
+
+func zipOne(zw *zip.Writer, path, name string) error {
+	src, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	st, err := src.Stat()
+	if err != nil {
+		return err
+	}
+	hdr, err := zip.FileInfoHeader(st)
+	if err != nil {
+		return err
+	}
+	hdr.Name = name
+	hdr.Method = zip.Deflate
+	dst, err := zw.CreateHeader(hdr)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(dst, src)
+	return err
 }
 
 func (m *Manager) Manifest(universe, snapshot string) (*Manifest, error) {

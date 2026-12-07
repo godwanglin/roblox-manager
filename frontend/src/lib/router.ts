@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 // Path routing: /universe/<game-slug>/<page>. The game in the URL decides which universe
 // every page reads, so a link always opens the same game.
-export const PAGES = ["overview", "servers", "players", "datastores", "leaderboard", "bans", "backups", "streamers", "live", "audit", "settings"] as const;
+export const PAGES = ["overview", "servers", "players", "datastores", "leaderboard", "bans", "backups", "streamers", "music", "images", "live", "audit", "settings"] as const;
 export type Page = (typeof PAGES)[number];
 
 export type Route = { slug: string; page: Page | null };

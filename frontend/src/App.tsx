@@ -13,6 +13,8 @@ import { Bans } from "./pages/Bans";
 import { Backups } from "./pages/Backups";
 import { Live } from "./pages/Live";
 import { Streamers } from "./pages/Streamers";
+import { Music as MusicPage } from "./pages/Music";
+import { Images } from "./pages/Images";
 import { Audit } from "./pages/Audit";
 import { Settings } from "./pages/Settings";
 
@@ -48,6 +50,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       case "bans": body = <Bans />; break;
       case "backups": body = <Backups />; break;
       case "streamers": body = <Streamers />; break;
+      case "music": body = <MusicPage />; break;
+      case "images": body = <Images />; break;
       case "live": body = <Live />; break;
       case "audit": body = <Audit />; break;
       case "settings": body = <Settings onLogout={onLogout} />; break;

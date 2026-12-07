@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Archive, ArrowLeft, ChevronRight, Database, Eye, FileJson, Play, RotateCcw, Search, Square, Trophy } from "lucide-react";
-import { api, type BackupLine, type Job, type Manifest, type Snapshot } from "../lib/api";
+import { Archive, ArrowLeft, ChevronRight, Database, Download, Eye, FileJson, Play, RotateCcw, Search, Square, Trophy } from "lucide-react";
+import { api, apiBlob, type BackupLine, type Job, type Manifest, type Snapshot } from "../lib/api";
 import { gameName, useApp } from "../lib/app";
 import { useAsync, useInterval } from "../lib/hooks";
 import { ago, bytes, num, pretty, snapshotLabel } from "../lib/format";
@@ -8,6 +8,20 @@ import { Alert, Card, Empty, ICON, Loading, Modal, PageHead, Pill, Spinner, Tabl
 
 const JOB_TONE: Record<Job["status"], Tone> = { running: "info", done: "success", failed: "danger", canceled: "neutral" };
 const JOB_LABEL: Record<Job["status"], string> = { running: "Berjalan", done: "Selesai", failed: "Gagal", canceled: "Dibatalkan" };
+
+// downloadBackup pulls a file with the dashboard token and hands it to the browser.
+// A plain <a href> cannot do this: the API wants an Authorization header.
+async function downloadBackup(path: string, filename: string): Promise<void> {
+  const blob = await apiBlob(path);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
 
 export function Backups() {
   const { universe, toast } = useApp();
@@ -85,7 +99,23 @@ export function Backups() {
                 <td className="td text-right tabular-nums">{num(s.stores)}</td>
                 <td className="td text-right tabular-nums text-fg">{num(s.totalEntries)}</td>
                 <td className="td">{s.totalErrors ? <Pill tone="warning">{num(s.totalErrors)} error</Pill> : <Pill tone="success">Lengkap</Pill>}</td>
-                <td className="td text-right"><ChevronRight className="inline size-4 text-fg-subtle" {...ICON} /></td>
+                <td className="td text-right whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1">
+                    <button
+                      className="icon-btn"
+                      title="Unduh ZIP"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        downloadBackup(`/backups/${u}/${s.snapshot}/archive`, `backup-${u}-${s.snapshot}.zip`).catch((err: Error) =>
+                          toast(err.message, "danger"),
+                        );
+                      }}
+                    >
+                      <Download className="size-4" {...ICON} />
+                    </button>
+                    <ChevronRight className="inline size-4 text-fg-subtle" {...ICON} />
+                  </span>
+                </td>
               </tr>
             ))}
           </Table>
@@ -111,6 +141,7 @@ export function Backups() {
 }
 
 function SnapshotView({ universe, snapshot, onBack }: { universe: string; snapshot: string; onBack: () => void }) {
+  const { toast } = useApp();
   const man = useAsync((signal) => api<Manifest>(`/backups/${universe}/${snapshot}`, { signal }), [universe, snapshot]);
   const [file, setFile] = useState<string>("");
   const stores = man.data?.stores ?? [];
@@ -121,7 +152,22 @@ function SnapshotView({ universe, snapshot, onBack }: { universe: string; snapsh
       <PageHead
         title={`Backup ${snapshotLabel(snapshot)}`}
         sub={man.data ? `${num(man.data.totalEntries)} entry di ${stores.length} store` : undefined}
-        actions={<button className="btn btn-ghost" onClick={onBack}><ArrowLeft className="size-4" {...ICON} />Kembali</button>}
+        actions={
+          <>
+            <button
+              className="btn btn-ghost"
+              onClick={() =>
+                downloadBackup(`/backups/${universe}/${snapshot}/archive`, `backup-${universe}-${snapshot}.zip`).catch((e: Error) =>
+                  toast(e.message, "danger"),
+                )
+              }
+            >
+              <Download className="size-4" {...ICON} />
+              Unduh ZIP
+            </button>
+            <button className="btn btn-ghost" onClick={onBack}><ArrowLeft className="size-4" {...ICON} />Kembali</button>
+          </>
+        }
       />
       {man.loading ? <Loading /> : man.error ? <Alert title="Gagal membuka backup">{man.error}</Alert> : (
         <>
@@ -191,12 +237,26 @@ function SnapshotStore({ universe, snapshot, store }: { universe: string; snapsh
       title={store.name}
       sub={`${num(store.entries)} entry · ${bytes(store.bytes)}${store.ordered ? " · ordered" : ""}`}
       actions={
-        <form onSubmit={(e) => { e.preventDefault(); setOffset(0); setQuery(prefix.trim()); }}>
-          <label className="flex h-9 w-56 items-center gap-2 rounded-control border border-line bg-canvas px-3 text-fg-subtle focus-within:border-line-strong max-sm:w-40">
-            <Search className="size-4 shrink-0" {...ICON} />
-            <input className="min-w-0 flex-1 bg-transparent text-fg outline-none placeholder:text-fg-subtle" placeholder="u_9069042052" value={prefix} onChange={(e) => setPrefix(e.target.value)} aria-label="Cari awalan key" />
-          </label>
-        </form>
+        <>
+          <button
+            className="btn btn-ghost btn-sm"
+            title="Unduh file store ini (.ndjson)"
+            onClick={() =>
+              downloadBackup(`/backups/${universe}/${snapshot}/file?file=${encodeURIComponent(store.file)}`, `${snapshot}-${store.file}`).catch(
+                (e: Error) => toast(e.message, "danger"),
+              )
+            }
+          >
+            <Download className="size-4" {...ICON} />
+            Unduh
+          </button>
+          <form onSubmit={(e) => { e.preventDefault(); setOffset(0); setQuery(prefix.trim()); }}>
+            <label className="flex h-9 w-56 items-center gap-2 rounded-control border border-line bg-canvas px-3 text-fg-subtle focus-within:border-line-strong max-sm:w-40">
+              <Search className="size-4 shrink-0" {...ICON} />
+              <input className="min-w-0 flex-1 bg-transparent text-fg outline-none placeholder:text-fg-subtle" placeholder="u_9069042052" value={prefix} onChange={(e) => setPrefix(e.target.value)} aria-label="Cari awalan key" />
+            </label>
+          </form>
+        </>
       }
     >
       {list.loading ? <Loading /> : list.error ? <Alert title="Gagal membaca backup">{list.error}</Alert> : list.data?.entries.length ? (

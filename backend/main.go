@@ -18,6 +18,8 @@ import (
 	"hihu-dashboard/internal/backup"
 	"hihu-dashboard/internal/config"
 	"hihu-dashboard/internal/discord"
+	"hihu-dashboard/internal/images"
+	"hihu-dashboard/internal/music"
 	"hihu-dashboard/internal/opencloud"
 	"hihu-dashboard/internal/robloxweb"
 	"hihu-dashboard/internal/streamers"
@@ -46,6 +48,25 @@ func main() {
 	}
 	web := robloxweb.New()
 	srv := api.New(cfg, oc, web, bk, al, logger)
+
+	// Upload Music: yt-dlp + ffmpeg on this machine, then audio assets of the community group
+	if mg, err := music.New(cfg, oc, web); err != nil {
+		logger.Printf("music: %v", err)
+	} else {
+		srv.SetMusic(mg)
+		if missing := mg.ToolsMissing(); len(missing) > 0 {
+			logger.Printf("music: tool tidak ditemukan di PATH: %v (halaman Upload Music tetap terbuka, proses link dinonaktifkan)", missing)
+		}
+		logger.Printf("music: file di %s", mg.Dir())
+	}
+
+	// Upload Gambar: Image / Decal assets, posted from the browser
+	if im, err := images.New(cfg, oc, web); err != nil {
+		logger.Printf("images: %v", err)
+	} else {
+		srv.SetImages(im)
+		logger.Printf("images: file di %s", im.Dir())
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

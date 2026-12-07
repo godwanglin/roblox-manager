@@ -293,3 +293,193 @@ export type StreamerCheck = {
   problems: string[];
   ok: boolean;
 };
+
+// ---------------------------------------------------------------- upload music
+
+export type MusicConfig = {
+  speeds: number[];
+  gains: number[];
+  dir: string;
+  toolsMissing?: string[];
+  group?: { id: string; name: string };
+  groupError?: string;
+  limits: { maxSeconds: number; maxBytes: number; splitSeconds: number; maxLinks: number };
+};
+
+export type MusicTrack = {
+  id: string;
+  index: number;
+  link?: string;
+  title: string;
+  speed: number;
+  gainDb: number;
+  inputSec: number;
+  outputSec: number;
+  bytes: number;
+  file: string;
+  part?: number;
+  partCount?: number;
+  createdAt: string;
+  status: "processed" | "uploading" | "uploaded" | "failed";
+  assetId?: string;
+  displayName?: string;
+  moderation?: string;
+  error?: string;
+};
+
+export type MusicItem = {
+  index: number;
+  link?: string;
+  title?: string;
+  trackIds?: string[];
+  assetId?: string;
+  status: "pending" | "running" | "done" | "failed";
+  stage?: string;
+  error?: string;
+};
+
+export type MusicSong = {
+  title: string;
+  assetIds: string[];
+  parts: number;
+  missing: number;
+  speed: number;
+  gainDb: number;
+  seconds: number;
+};
+
+export type MusicLuau = {
+  imageId: string;
+  code: string;
+  total: number;
+  complete: number;
+  songs: MusicSong[];
+};
+
+// ---------------------------------------------------------------- upload gambar
+
+export type ImageAsset = {
+  id: string;
+  name: string;
+  assetType: "Image" | "Decal";
+  assetId?: string;
+  moderation?: string;
+  file: string;
+  bytes: number;
+  width?: number;
+  height?: number;
+  status: "pending" | "uploading" | "uploaded" | "failed";
+  error?: string;
+  createdAt: string;
+};
+
+export type ImageItem = {
+  index: number;
+  name: string;
+  assetId?: string;
+  status: "pending" | "running" | "done" | "failed";
+  stage?: string;
+  error?: string;
+};
+
+export type ImageJob = {
+  id: string;
+  status: "running" | "done" | "failed" | "canceled";
+  assetType: string;
+  total: number;
+  done: number;
+  failed: number;
+  current?: string;
+  stage?: string;
+  items: ImageItem[];
+  error?: string;
+  startedAt: string;
+  finishedAt?: string;
+};
+
+export type ImageConfig = {
+  assetTypes: string[];
+  maxBytes: number;
+  maxPixels: number;
+  formats: string[];
+  dir: string;
+  group?: { id: string; name: string };
+  groupError?: string;
+};
+
+// apiUpload posts multipart/form-data (the browser sets the boundary itself, so no
+// Content-Type header here) and always sends X-Confirm.
+export async function apiUpload<T = unknown>(path: string, form: FormData): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(new URL("/api" + path, window.location.origin), {
+      method: "POST",
+      headers: { Authorization: "Bearer " + getToken(), "X-Confirm": "yes" },
+      body: form,
+    });
+  } catch {
+    throw new ApiError(0, "Backend tidak bisa dihubungi.");
+  }
+  const text = await res.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+  }
+  if (!res.ok) {
+    if (res.status === 401 && onUnauthorized) onUnauthorized();
+    const msg =
+      (data && typeof data === "object" && "error" in data ? String((data as { error: unknown }).error) : "") ||
+      `HTTP ${res.status}`;
+    throw new ApiError(res.status, friendly(res.status, msg));
+  }
+  return data as T;
+}
+
+export type MusicJob = {
+  id: string;
+  kind: "process" | "upload";
+  status: "running" | "done" | "failed" | "canceled";
+  speed?: number;
+  gainDb: number;
+  total: number;
+  done: number;
+  failed: number;
+  current?: string;
+  stage?: string;
+  items: MusicItem[];
+  error?: string;
+  startedAt: string;
+  finishedAt?: string;
+};
+
+// apiBlob fetches a binary response (an mp3 preview) with the dashboard token, because
+// <audio src> cannot send an Authorization header.
+export async function apiBlob(path: string): Promise<Blob> {
+  let res: Response;
+  try {
+    res = await fetch(new URL("/api" + path, window.location.origin), {
+      headers: { Authorization: "Bearer " + getToken() },
+    });
+  } catch {
+    throw new ApiError(0, "Backend tidak bisa dihubungi.");
+  }
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try {
+      const t = await res.text();
+      if (t) {
+        const d = JSON.parse(t) as { error?: string };
+        if (d.error) msg = d.error;
+      }
+    } catch {
+      /* keep HTTP code */
+    }
+    if (res.status === 401 && onUnauthorized) onUnauthorized();
+    throw new ApiError(res.status, msg);
+  }
+  return res.blob();
+}

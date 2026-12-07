@@ -22,6 +22,8 @@ import (
 	"hihu-dashboard/internal/audit"
 	"hihu-dashboard/internal/backup"
 	"hihu-dashboard/internal/config"
+	"hihu-dashboard/internal/images"
+	"hihu-dashboard/internal/music"
 	"hihu-dashboard/internal/opencloud"
 	"hihu-dashboard/internal/robloxweb"
 	"hihu-dashboard/internal/streamers"
@@ -43,7 +45,15 @@ type Server struct {
 	cache    *readCache
 
 	streamers *streamers.Service
+	music     *music.Manager
+	images    *images.Manager
 }
+
+// SetMusic turns on the Upload Music routes. Without it they answer 503.
+func (s *Server) SetMusic(m *music.Manager) { s.music = m }
+
+// SetImages turns on the picture upload routes. Without it they answer 503.
+func (s *Server) SetImages(m *images.Manager) { s.images = m }
 
 type Universe struct {
 	ID          string          `json:"id"`
@@ -108,6 +118,8 @@ func (s *Server) Handler() http.Handler {
 	h("GET /api/backups/jobs/{id}", s.getJob)
 	h("POST /api/backups/jobs/{id}/cancel", s.cancelJob)
 	h("GET /api/backups/{u}/{snap}", s.getManifest)
+	h("GET /api/backups/{u}/{snap}/archive", s.downloadSnapshot)
+	h("GET /api/backups/{u}/{snap}/file", s.downloadStoreFile)
 	h("GET /api/backups/{u}/{snap}/entries", s.snapshotEntries)
 	h("GET /api/backups/{u}/{snap}/entry", s.snapshotEntry)
 	h("POST /api/backups/{u}/{snap}/restore", s.restoreEntry)
@@ -128,6 +140,29 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/universes/{u}/streamer-requests/{id}/approve", s.approveStreamerRequest)
 	h("POST /api/universes/{u}/streamer-requests/{id}/reject", s.rejectStreamerRequest)
 
+	// upload music: process links locally first, upload only the tracks the user picks
+	h("GET /api/music/config", s.musicConfig)
+	h("GET /api/music/tracks", s.musicTracks)
+	h("GET /api/music/luau", s.musicLuau)
+	h("POST /api/music/process", s.musicProcess)
+	h("GET /api/music/jobs/{id}", s.musicJob)
+	h("POST /api/music/jobs/{id}/cancel", s.musicCancelJob)
+	h("POST /api/music/upload", s.musicUpload)
+	h("POST /api/music/tracks/{id}/refresh", s.musicRefreshTrack)
+	h("DELETE /api/music/tracks/{id}", s.musicDeleteTrack)
+	h("GET /api/music/preview/{id}", s.musicPreview)
+
+	// picture upload: Image / Decal assets of the community group
+	h("GET /api/images/config", s.imagesConfig)
+	h("GET /api/images", s.imagesList)
+	h("POST /api/images/upload", s.imagesUpload)
+	h("GET /api/images/jobs/{id}", s.imagesJob)
+	h("POST /api/images/jobs/{id}/cancel", s.imagesCancelJob)
+	h("POST /api/images/{id}/reupload", s.imagesReupload)
+	h("POST /api/images/{id}/refresh", s.imagesRefresh)
+	h("DELETE /api/images/{id}", s.imagesDelete)
+	h("GET /api/images/preview/{id}", s.imagesPreview)
+
 	// audit
 	h("GET /api/audit", s.listAudit)
 
@@ -142,7 +177,17 @@ func (s *Server) Handler() http.Handler {
 		web.ServeHTTP(w, r)
 	})
 
-	return s.logRequests(s.cors(http.MaxBytesHandler(mux, 5<<20)))
+	// The picture upload is multipart and carries real files (up to 20 MB each), so it
+	// caps its own body size instead of the 5 MB limit that protects the JSON routes.
+	limited := http.MaxBytesHandler(mux, 5<<20)
+	root := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/images/upload" {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		limited.ServeHTTP(w, r)
+	})
+	return s.logRequests(s.cors(root))
 }
 
 // ---------------------------------------------------------------- middleware

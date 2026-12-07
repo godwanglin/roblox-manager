@@ -55,12 +55,26 @@ type Config struct {
 	DiscordGuildID   string        // DISCORD_GUILD_ID: server the streamer must have joined
 	TrackInterval    time.Duration // STREAMER_TRACK_INTERVAL: how often Discord + community membership are re-checked
 
+	// Upload Music: links -> yt-dlp -> ffmpeg -> Roblox audio asset of the community group
+	MusicDir     string // MUSIC_DIR: downloaded + converted files (default data/music)
+	MusicGroupID string // MUSIC_GROUP_ID: group that owns the assets; "" = read it from the API key
+	MusicImageID string // MUSIC_IMAGE_ID: ImageId written into the generated Luau (default: Eclipse logo)
+	ImagesDir    string // IMAGES_DIR: uploaded pictures (default data/images)
+	YtDlpPath    string // YTDLP_PATH: yt-dlp executable (default: from PATH)
+	FFmpegPath   string // FFMPEG_PATH
+	FFprobePath  string // FFPROBE_PATH
+
 	EnvPath string
 }
 
 type OrderedSpec struct {
 	Universe, Store, Scope string
 }
+
+// defaultMusicImageID is the Eclipse Ascenders logo uploaded to the group as an Image
+// asset. It is written into every generated Luau entry as ImageId; override with
+// MUSIC_IMAGE_ID in .env.
+const defaultMusicImageID = "95360008912681"
 
 func Load() (*Config, error) {
 	envPath := findEnv()
@@ -106,6 +120,13 @@ func Load() (*Config, error) {
 		DiscordToken:     get("DISCORD_BOT_TOKEN", ""),
 		DiscordGuildID:   get("DISCORD_GUILD_ID", ""),
 		TrackInterval:    10 * time.Minute,
+		MusicDir:         get("MUSIC_DIR", ""),
+		MusicGroupID:     get("MUSIC_GROUP_ID", ""),
+		MusicImageID:     get("MUSIC_IMAGE_ID", defaultMusicImageID),
+		ImagesDir:        get("IMAGES_DIR", ""),
+		YtDlpPath:        get("YTDLP_PATH", ""),
+		FFmpegPath:       get("FFMPEG_PATH", ""),
+		FFprobePath:      get("FFPROBE_PATH", ""),
 		EnvPath:          envPath,
 	}
 	if s := get("LIVE_CHECK_INTERVAL", ""); s != "" {

@@ -70,6 +70,15 @@ All routes are under `/api` and use JSON. `{u}` is the universe ID. Entry keys a
 | PUT | `/universes/{u}/streamers/{user}/role` | **confirm**. `{role: "Streamers" \| "ContentCreators" \| ""}` ("" = revoke) |
 | POST | `/universes/{u}/streamers/{user}/recheck` | refresh community, Discord, TikTok and the game record now |
 | DELETE | `/universes/{u}/streamers/{user}` | **confirm**. Revoke the in-game role, then forget the local metadata |
+| GET | `/music/config` | speeds, gains, the group read from the API key, Roblox limits, missing tools |
+| GET | `/music/tracks` | processed and uploaded tracks (`data/music/tracks.json`) |
+| POST | `/music/process` | download + convert links (yt-dlp, ffmpeg). Uploads nothing |
+| GET | `/music/jobs/{id}` | progress of a process / upload job |
+| POST | `/music/jobs/{id}/cancel` | **confirm**. Stop a running job |
+| POST | `/music/upload` | **confirm**. `{ids:[…]}` → Audio assets owned by the group |
+| POST | `/music/tracks/{id}/refresh` | **confirm**. Re-read the moderation state |
+| DELETE | `/music/tracks/{id}` | **confirm**. Forget the track and delete its local files |
+| GET | `/music/preview/{id}` | the converted mp3, so the browser can play it before uploading |
 
 ### Streamer registry
 
@@ -82,6 +91,36 @@ All routes are under `/api` and use JSON. `{u}` is the universe ID. Entry keys a
 - The Discord bot is REST only and runs inside the backend: invite it, turn on **Server Members Intent**, set
   `DISCORD_BOT_TOKEN` + `DISCORD_GUILD_ID`. Every `STREAMER_TRACK_INTERVAL` (default 10m) it re-checks community + Discord
   membership of every streamer and writes leave / rejoin into the streamer's history (TikTok + game record once a day).
+
+### Upload Music
+
+Two steps, so nothing is published by accident:
+
+1. **Process** — every link is downloaded with yt-dlp and re-encoded with ffmpeg as
+   `asetrate=<sample rate × speed>,aresample=44100,volume=<gain>dB` → MP3 44.1 kHz stereo 192 kbps.
+   `asetrate` (not `atempo`) makes the pitch rise with the speed, exactly like `Sound.PlaybackSpeed`.
+   A result over Roblox's 7 minutes / 20 MB limit is split into ~294 s parts, and every part becomes
+   its own track.
+2. **Upload** — only the tracks picked in the UI become Audio assets, created with
+   `creationContext.creator.groupId`, so they belong to the community. The group is the `groupIds`
+   on the API key's `asset` scope (override with `MUSIC_GROUP_ID`). Roblox rejects an upload on
+   behalf of another user (`403 PERMISSION_DENIED`), which is why assets are made for the group.
+
+Links can be pasted as a numbered list, with bullets, comma separated, or bare (`youtu.be/…`);
+numbering and `?si=…` are stripped and the same video counts once.
+
+Requirements: `yt-dlp`, `ffmpeg` and `ffprobe` where the backend runs
+(`YTDLP_PATH` / `FFMPEG_PATH` / `FFPROBE_PATH` when they are not on PATH). The page warns when
+one is missing. Roblox also limits audio uploads by a monthly per-account quota.
+
+Files live in `MUSIC_DIR` (default `data/music`): `raw/` (yt-dlp output, kept so a track can be
+re-processed), `processed/` (the MP3 that gets uploaded) and `tracks.json`. Deleting a track in the
+UI deletes its files; assets already uploaded stay on Roblox.
+
+On the VPS the music feature needs one extra package: `apt-get install -y ffmpeg` (yt-dlp is
+usually already at `/usr/local/bin/yt-dlp`). YouTube can refuse downloads from a datacenter IP:
+if every link fails there with a "not a bot" message, process the links on the local machine and
+only upload from the VPS.
 
 ### Backup format
 

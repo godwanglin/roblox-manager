@@ -31,6 +31,19 @@ Write-Host "[deploy] pull repo + upload"
 & $scp -q -o BatchMode=yes $bin "aidev:$D/backend/hihu-dashboard.new"
 & $scp -q -o BatchMode=yes -r frontend/dist/* "aidev:$D/frontend/dist.new/"
 
+# Upload Music needs these on the VPS; the deploy still works without them (the page says so).
+try {
+  $remote = 'for t in yt-dlp ffmpeg ffprobe; do echo "  $t=$(command -v "$t" || echo MISSING)"; done'
+  $tools = & $ssh -o BatchMode=yes aidev $remote 2>&1
+  Write-Host "[deploy] helper di VPS:"
+  $tools | ForEach-Object { Write-Host $_ }
+  if (($tools -join "`n") -match "MISSING") {
+    Write-Host "[deploy] PERINGATAN: Upload Music butuh yt-dlp + ffmpeg. Jalankan di VPS: apt-get install -y ffmpeg"
+  }
+} catch {
+  Write-Host "[deploy] (cek helper dilewati: $_)"
+}
+
 Write-Host "[deploy] swap + restart"
 & $ssh -o BatchMode=yes aidev "cd $D && chmod 755 backend/hihu-dashboard.new && mv -f backend/hihu-dashboard.new backend/hihu-dashboard && rm -rf frontend/dist.old && mv frontend/dist frontend/dist.old && mv frontend/dist.new frontend/dist && rm -rf frontend/dist.old && systemctl restart roblox-manager && sleep 6 && systemctl is-active roblox-manager && curl -s -o /dev/null -w 'health %{http_code}\n' http://127.0.0.1:8787/api/health"
 Write-Host "[deploy] done: https://roblox-manager.devnuby.id"

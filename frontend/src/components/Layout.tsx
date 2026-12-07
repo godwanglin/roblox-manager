@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Archive, Check, ChevronDown, Database, Gamepad2, History, LayoutDashboard, LogOut, PanelLeft,
-  Megaphone, RefreshCw, Search, Server, Settings, ShieldBan, Trophy, Video, type LucideIcon,
+  Archive, Check, ChevronDown, Database, Gamepad2, History, Image, LayoutDashboard, LogOut, PanelLeft,
+  Megaphone, Music, RefreshCw, Search, Server, Settings, ShieldBan, Trophy, Video, type LucideIcon,
 } from "lucide-react";
 import { gameName, slugOf, useApp } from "../lib/app";
 import { routePath, type Page } from "../lib/router";
@@ -20,6 +20,8 @@ const NAV: { page: Page; label: string; icon: LucideIcon }[] = [
   { page: "streamers", label: "Streamer", icon: Video },
 ];
 const NAV2: { page: Page; label: string; icon: LucideIcon }[] = [
+  { page: "music", label: "Upload Music", icon: Music },
+  { page: "images", label: "Upload Gambar", icon: Image },
   { page: "live", label: "Pengumuman", icon: Megaphone },
   { page: "audit", label: "Log aktivitas", icon: History },
   { page: "settings", label: "Pengaturan", icon: Settings },

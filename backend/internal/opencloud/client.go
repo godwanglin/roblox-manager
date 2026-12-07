@@ -20,16 +20,18 @@ import (
 const Base = "https://apis.roblox.com"
 
 type Client struct {
-	key  string
-	http *http.Client
-	lim  *limiters
+	key   string
+	http  *http.Client
+	asset *http.Client // asset uploads: 20 MB per file, so a much longer timeout
+	lim   *limiters
 }
 
 func New(apiKey string, rates Rates) *Client {
 	return &Client{
-		key:  apiKey,
-		http: &http.Client{Timeout: 60 * time.Second},
-		lim:  &limiters{rates: rates, m: map[string]*bucket{}},
+		key:   apiKey,
+		http:  &http.Client{Timeout: 60 * time.Second},
+		asset: &http.Client{Timeout: 5 * time.Minute},
+		lim:   &limiters{rates: rates, m: map[string]*bucket{}},
 	}
 }
 
