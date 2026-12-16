@@ -22,7 +22,7 @@ type SubmitResult struct {
 
 // SubmitFromDiscord validates a self-registration from the claim channel and queues it
 // for an admin. The Discord account is the one that clicked, so it can't be faked.
-func (s *Service) SubmitFromDiscord(ctx context.Context, discordID, roblox, tiktok string) SubmitResult {
+func (s *Service) SubmitFromDiscord(ctx context.Context, guildID, discordID, roblox, tiktok string) SubmitResult {
 	u := s.Universe()
 	var res SubmitResult
 	for _, r := range s.Store.List(u) {
@@ -31,7 +31,7 @@ func (s *Service) SubmitFromDiscord(ctx context.Context, discordID, roblox, tikt
 			return res
 		}
 	}
-	chk := s.Check(ctx, u, Input{Roblox: roblox, TikTok: tiktok, Discord: discordID})
+	chk := s.Check(ctx, u, Input{GuildID: guildID, Roblox: roblox, TikTok: tiktok, Discord: discordID})
 	res.Check = chk
 	if !chk.Roblox.OK {
 		res.Problems = append(res.Problems, "Akun Roblox tidak ditemukan. Cek lagi username-nya.")
@@ -74,7 +74,7 @@ func (s *Service) SubmitFromDiscord(ctx context.Context, discordID, roblox, tikt
 	user := chk.Roblox.User
 	du := chk.Discord.User
 	req, err := s.Requests.Add(Request{
-		Universe: u, UserID: user.ID, Name: user.Name, DisplayName: user.DisplayName, Headshot: user.Headshot, GroupRole: chk.Group.Role, Summits: chk.Summit.Count,
+		GuildID: guildID, Universe: u, UserID: user.ID, Name: user.Name, DisplayName: user.DisplayName, Headshot: user.Headshot, GroupRole: chk.Group.Role, Summits: chk.Summit.Count,
 		TikTok: chk.TikTok.Username, TikTokStatus: chk.TikTok.Status, TikTokNick: chk.TikTok.Nickname,
 		DiscordID: du.ID, DiscordName: du.Username, DiscordNick: du.GlobalName, Avatar: chk.Discord.Avatar,
 	})
@@ -87,7 +87,7 @@ func (s *Service) SubmitFromDiscord(ctx context.Context, discordID, roblox, tikt
 	res.Request = &req
 
 	// already a streamer in the game (role from the in-game panel): accepted at once
-	if role := legacyRole; role != "" {
+	if role := legacyRole; role != "" && !s.QueueOnly {
 		if _, err := s.approve(ctx, u, req.ID, role, "discord:auto", false); err == nil {
 			s.Requests.MarkAuto(u, req.ID)
 			res.AutoRole = role
@@ -120,7 +120,7 @@ func (s *Service) approve(ctx context.Context, u, id, role, remote string, notif
 		role = "Streamers"
 	}
 	res, _ := s.Register(ctx, u, Input{
-		Roblox: strconv.FormatInt(req.UserID, 10), TikTok: req.TikTok, Discord: req.DiscordID, Role: role,
+		GuildID: req.GuildID, Roblox: strconv.FormatInt(req.UserID, 10), TikTok: req.TikTok, Discord: req.DiscordID, Role: role,
 		TikTokManual: true, Note: "Daftar sendiri lewat Discord",
 	}, remote)
 	if res.Record == nil {
@@ -132,6 +132,7 @@ func (s *Service) approve(ctx context.Context, u, id, role, remote string, notif
 	}
 	if _, err := s.Requests.Decide(u, id, ReqApproved, role, ""); err != nil {
 		s.logger.Printf("request %s decide: %v", id, err)
+		return Record{}, errors.New("Registrasi tersimpan tetapi status persetujuan gagal disimpan. Periksa data sebelum melanjutkan.")
 	}
 	s.auditReq("streamer.request.approve", u, req, remote, role)
 	if notify && s.Notify != nil {

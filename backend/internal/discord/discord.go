@@ -1,10 +1,11 @@
 // Package discord is the dashboard's own Discord bot, REST only (no gateway, no extra
-// dependencies). It answers one question: is this user a member of our server?
+// dependencies). It checks membership and manages guild channels.
 // The bot must be invited to the server; "Server Members Intent" must be ON in the
 // Developer Portal so member search works.
 package discord
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,6 +24,9 @@ const api = "https://discord.com/api/v10"
 var ErrNotConfigured = errors.New("bot Discord belum diatur (DISCORD_BOT_TOKEN / DISCORD_GUILD_ID di .env)")
 
 type Bot struct {
+	directoryMu  sync.Mutex
+	directory    GuildDirectory
+	directoryAt  time.Time
 	token, guild string
 	http         *http.Client
 	mu           sync.Mutex // one request at a time keeps us far below Discord's rate limits
@@ -50,6 +54,18 @@ func New(token, guild string) *Bot {
 
 func (b *Bot) Configured() bool { return b != nil && b.token != "" && b.guild != "" }
 
+func (b *Bot) HasToken() bool { return b != nil && b.token != "" }
+
+// Discord exposes separate application flags for approved and limited member access.
+func (b *Bot) MembersEnabled(ctx context.Context) (bool, error) {
+	var app struct {
+		Flags uint64 `json:"flags"`
+	}
+	err := b.get(ctx, "/applications/@me", nil, &app)
+	const members = 1<<14 | 1<<15
+	return app.Flags&members != 0, err
+}
+
 func (b *Bot) GuildID() string { return b.guild }
 
 // AvatarURL returns the user's avatar (or "" for the default one).
@@ -73,7 +89,11 @@ func isStatus(err error, code int) bool {
 }
 
 func (b *Bot) get(ctx context.Context, path string, q url.Values, out any) error {
-	if !b.Configured() {
+	return b.request(ctx, http.MethodGet, path, q, nil, out)
+}
+
+func (b *Bot) request(ctx context.Context, method, path string, q url.Values, payload []byte, out any) error {
+	if !b.HasToken() {
 		return ErrNotConfigured
 	}
 	b.mu.Lock()
@@ -83,18 +103,24 @@ func (b *Bot) get(ctx context.Context, path string, q url.Values, out any) error
 		u += "?" + q.Encode()
 	}
 	for attempt := 0; attempt < 4; attempt++ {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		req, err := http.NewRequestWithContext(ctx, method, u, bytes.NewReader(payload))
 		if err != nil {
 			return err
 		}
 		req.Header.Set("Authorization", "Bot "+b.token)
 		req.Header.Set("User-Agent", "DiscordBot (hihu-dashboard, 1.0)")
+		if payload != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
 		resp, err := b.http.Do(req)
 		if err != nil {
 			return err
 		}
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 		resp.Body.Close()
+		if err != nil {
+			return err
+		}
 		if resp.StatusCode == http.StatusTooManyRequests {
 			var rl struct {
 				RetryAfter float64 `json:"retry_after"`
@@ -111,12 +137,15 @@ func (b *Bot) get(ctx context.Context, path string, q url.Values, out any) error
 			}
 			continue
 		}
-		if resp.StatusCode != http.StatusOK {
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			msg := strings.TrimSpace(string(body))
 			if len(msg) > 300 {
 				msg = msg[:300]
 			}
 			return &apiError{resp.StatusCode, msg}
+		}
+		if out == nil && resp.StatusCode == http.StatusNoContent {
+			return nil
 		}
 		return json.Unmarshal(body, out)
 	}
@@ -146,8 +175,15 @@ func (b *Bot) GuildName(ctx context.Context) (string, error) {
 
 // MemberByID returns the member, or (nil, nil) when the user is not in the server.
 func (b *Bot) MemberByID(ctx context.Context, id string) (*Member, error) {
+	return b.GuildMember(ctx, b.guild, id)
+}
+
+func (b *Bot) GuildMember(ctx context.Context, guild, id string) (*Member, error) {
+	if !isSnowflake(guild) || !isSnowflake(id) {
+		return nil, errors.New("ID Discord tidak valid")
+	}
 	var m Member
-	err := b.get(ctx, "/guilds/"+url.PathEscape(b.guild)+"/members/"+url.PathEscape(id), nil, &m)
+	err := b.get(ctx, "/guilds/"+url.PathEscape(guild)+"/members/"+url.PathEscape(id), nil, &m)
 	if isStatus(err, http.StatusNotFound) {
 		return nil, nil
 	}

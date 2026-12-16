@@ -43,6 +43,8 @@
   --warning-soft:   rgba(217, 178, 111, 0.13);
   --info:           #8fb0d9;
   --info-soft:      rgba(143, 176, 217, 0.13);
+  --eclipse-dawn:   #9674f5;
+  --eclipse-dusk:   #ea9262;
 
   /* Overlay */
   --overlay:        rgba(0, 0, 0, 0.5);

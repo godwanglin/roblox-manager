@@ -92,6 +92,10 @@ func main() {
 		logger.Printf("discord bot: %v", err)
 	} else if bot == nil {
 		logger.Printf("discord bot: not configured (DISCORD_BOT_TOKEN / DISCORD_GUILD_ID)")
+	} else {
+		srv.SetWarden(bot)
+		go srv.WatchGate(ctx)
+		go bot.WatchInvites(ctx, al)
 	}
 
 	// check the key once at startup (prints its name and universes, never the key itself)

@@ -81,7 +81,7 @@ export async function api<T = unknown>(path: string, opts: Opts = {}): Promise<T
   if (!res.ok) {
     if (res.status === 401 && onUnauthorized) onUnauthorized();
     const msg = (data && typeof data === "object" && "error" in data ? String((data as { error: unknown }).error) : "") || `HTTP ${res.status}`;
-    throw new ApiError(res.status, friendly(res.status, msg));
+    throw new ApiError(res.status, path.startsWith("/discord/") ? msg : friendly(res.status, msg));
   }
   return data as T;
 }
@@ -243,6 +243,7 @@ export type StreamerConfig = {
 export type StreamerSettings = { minSummits: number; updatedAt?: string };
 
 export type StreamerRequest = {
+  guildId?: string;
   id: string;
   universe: string;
   status: "pending" | "approved" | "rejected";

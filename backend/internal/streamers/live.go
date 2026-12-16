@@ -11,18 +11,25 @@ import (
 	"time"
 )
 
-// LiveState = the streamer's TikTok LIVE as last seen by the live watcher.
+// Announcement identifies a single guild's message for a TikTok session.
+type Announcement struct {
+	GuildID   string `json:"guildId"`
+	ChannelID string `json:"channelId"`
+	MessageID string `json:"messageId"`
+}
+
 type LiveState struct {
-	Live      bool      `json:"live"`
-	RoomID    string    `json:"roomId,omitempty"`
-	Title     string    `json:"title,omitempty"`
-	StartedAt time.Time `json:"startedAt,omitempty"`
-	EndedAt   time.Time `json:"endedAt,omitempty"`
-	Viewers   int       `json:"viewers,omitempty"`
-	MessageID string    `json:"messageId,omitempty"` // Discord announcement (edited when the live ends)
-	ChannelID string    `json:"channelId,omitempty"`
-	CheckedAt time.Time `json:"checkedAt,omitempty"`
-	Error     string    `json:"error,omitempty"`
+	Announcements []Announcement `json:"announcements,omitempty"`
+	Live          bool           `json:"live"`
+	RoomID        string         `json:"roomId,omitempty"`
+	Title         string         `json:"title,omitempty"`
+	StartedAt     time.Time      `json:"startedAt,omitempty"`
+	EndedAt       time.Time      `json:"endedAt,omitempty"`
+	Viewers       int            `json:"viewers,omitempty"`
+	MessageID     string         `json:"messageId,omitempty"` // Discord announcement (edited when the live ends)
+	ChannelID     string         `json:"channelId,omitempty"`
+	CheckedAt     time.Time      `json:"checkedAt,omitempty"`
+	Error         string         `json:"error,omitempty"`
 }
 
 type LiveInfo struct {

@@ -63,6 +63,25 @@ All routes are under `/api` and use JSON. `{u}` is the universe ID. Entry keys a
 | GET | `/backups/{u}/{snap}/entry` | `?file&scope&key` |
 | POST | `/backups/{u}/{snap}/restore` | **confirm**. `{file, store, scope, key}` writes the backed-up value back live |
 | GET | `/audit` | `?limit` newest first |
+| GET / PUT | `/discord/music` | `?guildId` reads bot checks and that server's settings. PUT needs **confirm** `{revision,guildId,settings}`. |
+| POST | `/discord/music/bots` | **confirm** `{revision,source}`: warden reference or token with a write-only bot token. |
+| PUT / DELETE | `/discord/music/bots/{id}` | **confirm** revision and (PUT only) enabled. |
+| DELETE | `/discord/guilds/{guild}/bots/{bot}` | **confirm** Leave one server as `warden` or a music bot record ID. Keeps bot configuration. |
+| GET | `/discord/guilds` | Bot memberships, guild-level channel permissions, default server and Discord OAuth2 invite URL |
+| GET | `/discord/apps?guildId=…` | Channel links, revision, bot and member event status, greeting previews |
+| PUT | `/discord/admin-call` | **confirm**. Send `{guildId,revision,channels,minutes,tickets:{staffId,categoryId,categoryName,moveChannel,limit,archive}}`. Empty category ID creates a private category on first use. Empty channels disconnects. Cooldown is 1–1440 minutes, active limit 1–10 per member. Staff bypass cooldown. New tickets ping the selected staff role only inside the private channel. |
+| GET | `/discord/tickets?guildId=…` | Staff options and ticket history. Use `list=1` for the Ticket sidebar page at `/discord/ticket`, `chat=<channelId>` for the last 100 messages of an active ticket or `transcript=<channelId>` for a closed ticket. Keep the private data directory protected. Transcripts contain message text and attachment links, not copies of files. |
+| POST | `/discord/tickets/{channelId}?guildId=…` | **confirm**. Send `{action}` with `claim` or `close`. Use `{action:"reply",text}` for dashboard-claimed private tickets. Replies are sent as Eclipse Warden with notifications for mentions disabled. Close locks the channel and writes the transcript before deletion or staff-only archival. Message Content access is required for member text. |
+| PUT | `/discord/access-gate` | **confirm**. Send `{guildId,revision,config:{enabled,all,roles,except}}` with role and channel IDs. Any uses native Discord role overrides. All synchronizes a separate pass role. Get Roles stays exempt. The gateway watches new channels and reconciles every 90 seconds. Private channels are skipped. |
+| GET | `/discord/role-cards?guildId=…` | Eligible Discord roles below the bot, excluding managed and privileged roles. Saved cards are in `apps.rolePanel` on the Apps endpoint. |
+| POST | `/discord/member-roles?guildId=…` | **confirm**. Create a member role with no additional permissions. Body `{name}`. |
+| PUT | `/discord/role-cards?guildId=…` | **confirm**. Submit `{revision,channelId,enabled,cards}`. Each ordered card has `title,description,color,image,multiple,buttons`. The buttons field stores reaction mappings. Each option has `roleId,label,emoji` (Unicode or guild emoji markup). Up to 10 cards and 20 distinct roles per card. Publishing requires a connected gateway. React to add a role, remove the reaction to drop it. The bot requires Add Reactions and Read Message History. Existing member roles do not create reactions. The multiple field is retained for compatibility. Disabling keeps the supplied draft and removes previous panel messages without revoking roles. |
+| PUT | `/discord/apps/{app}` | **confirm**. `claim`, `live`, `welcome`, `goodbye`, `boosters` or `invite`. Body `{guildId,channelId,enabled,revision}`. Pause with enabled false, unlink with an empty channel ID and enabled false. A stale revision returns 409. |
+| POST | `/discord/apps/{app}/test` | **confirm**. Send a mention-free welcome, goodbye or booster sample to the saved active channel. Body `{guildId,revision}`. |
+| POST | `/streamers/bot/setup` | **confirm**. Refresh registration panels linked in Discord Apps. Never creates channels. |
+| GET | `/discord/channels` | `?guildId` selects a server the bot has joined. Add `accessFor=<channelID>` for current overwrites and selectable guild roles. |
+| PUT / DELETE | `/discord/channels/{id}` | **confirm**. Send `{guildId,before:{name,parent_id,accessVersion}}` and for PUT include `name,parent_id`. Optional `access` accepts public, private, readonly, default or roles with `roles:[{id,readOnly}]`. An empty parent removes the category. Reject stale changes, deletion of linked channels, and nonempty categories. |
+| POST | `/discord/channels` | **confirm**. `{guildId, name, type, parent_id?}` creates text (0), voice (2) or category (4). Rechecks bot membership, View Channel and Manage Channels before writing. |
 | GET | `/streamers/config` | group, Discord bot state (never the token), store + topic names |
 | GET | `/universes/{u}/streamers` | registered streamers (local `data/streamers.json`) |
 | POST | `/universes/{u}/streamers/check` | body `{roblox, tiktok, discord, tiktokManual}`: validate only, nothing saved |
@@ -79,6 +98,70 @@ All routes are under `/api` and use JSON. `{u}` is the universe ID. Entry keys a
 | POST | `/music/tracks/{id}/refresh` | **confirm**. Re-read the moderation state |
 | DELETE | `/music/tracks/{id}` | **confirm**. Forget the track and delete its local files |
 | GET | `/music/preview/{id}` | the converted mp3, so the browser can play it before uploading |
+
+### Discord
+
+`/discord/music` configures up to ten bots shared by all servers. Settings are per server, and the server list joins Eclipse Warden's servers with every music bot's. Invite links preselect the chosen server but keep the picker enabled. Warden is a test reference only and the player skips it. Other bot credentials are stored unencrypted in `data/music_bots.json` (0600 on Linux); restrict data and backup access. Use HTTPS or localhost only. Preview saves locally.
+
+Open `/discord` to select a server, copy the invite link, preview Unicode emoji names and create channels.
+
+Creating Verified Streamer through member-roles saves its ID in that installation's guild settings. Get Roles excludes this role. Manual streamer approvals grant it in the registration guild after the decision is saved. Grant failures return a warning. Local Discord preview only queues registrations. Automatic approvals and existing records do not grant the role.
+The dashboard can manage channels across all servers that grant the bot access. Only share dashboard access with trusted admins.
+The visible page refreshes memberships every 15 seconds and on focus. The browser remembers the selected server.
+Invitations require approval in Discord. Open `/discord/apps` to link registration, TikTok notifications, welcome and goodbye independently.
+Welcome and goodbye use Server Members Intent on the gateway and ignore bot accounts. Removals include kicks and bans.
+Server Boosters listens for Discord boost system messages (types 8–11) with the Guild Messages intent.
+Enable boost notifications in Discord and give Warden access to the system channel. The Apps destination
+can differ from that channel. Each distinct notification triggers one thank-you, including repeat supporters.
+Allow Attach Files for the eclipse banners. Linking sends no greeting. Local REST can send confirmed tests only.
+Only new members can be pinged by their own welcome. Sample greetings use a non-pinging placeholder.
+The invite app creates a permanent invite and checks every five minutes while running, including in local REST mode.
+After Discord confirms an unknown invite, the bot replaces the link in the original panel. Pause before deliberately revoking.
+Pausing, moving or disconnecting does not revoke old codes. Keep only one active manager per server.
+Both can share a text or announcement channel. The bot needs View Channel, Send Messages and Embed Links.
+Registration additionally requires Read Message History. Live alerts require Mention Everyone and ping @everyone.
+The channel-management invite alone may not grant all these permissions.
+
+Links persist by guild and channel ID in `data/discord_state.json`. Legacy channel and message IDs belong to
+the configured primary guild. The first change saves the multi-guild format. Pausing keeps the destination.
+Unlinking never deletes a channel. Old registration panels are retired when moved or disabled.
+Discord membership checks follow the registration guild. Older records use the primary guild.
+All linked guilds share the configured streamer universe. Each enabled live destination receives future
+sessions from that registry. Local preview reads local state, which can differ from the VPS.
+
+For local Discord management, build the frontend and run `go run ./cmd/discord-preview` from `backend/`.
+Open http://127.0.0.1:5189/discord and sign in with the local dashboard token.
+Confirmed channel and category edits change Discord directly and are audited locally.
+The channel list refreshes every 10 seconds while visible and when the tab regains focus.
+Browser simulations are ignored. Confirmed Apps changes persist in local discord_state.json and publish or update the real registration panel. VPS connections are separate.
+By default the preview runs without a gateway. For a separate test guild only, run
+`go run ./cmd/discord-preview -gateway-guild GUILD_ID` after stopping the REST preview.
+This starts a gateway restricted to that guild and a local LIVE watcher without pings.
+Use only when no other process handles that guild. Enable Server Members Intent in the
+Discord Developer Portal for welcome and goodbye. If Discord refuses member events,
+the local gateway checks application flags every 30 seconds and reconnects after approval.
+Local registrations
+are queued without automatic in-game grants. No Roblox backup scheduler runs here.
+Stop the preview with Ctrl+C.
+Categories start empty. Right-click a channel or select its options menu to edit or delete it.
+Channel access presets are available on creation, edit and right-click. Read-only keeps existing visibility,
+blocks chat and thread writes, and on voice channels blocks speaking and streaming. Private removes
+explicit view grants for other members and roles. Administrators bypass channel restrictions.
+Eclipse Warden retains panel access. Resetting access replaces custom rules with the target category's
+rules or clears them at server level. Renaming alone keeps existing rules. Editing permissions requires Manage Roles.
+Use the category menu to add a channel. Production writes require confirmation and are audited.
+
+### Eclipse Music player
+
+`music-bot/` is a separate Node.js service (discord.js + @discordjs/voice, which supports Discord's current voice encryption and DAVE). The Go backend stays dependency free and only reads its status.
+
+- Start: double-click `Start-Music.bat` (installs packages on first run), or `cd music-bot; npm ci; npm start`. Needs Node 22.12+, `yt-dlp` and `ffmpeg` (`YTDLP_PATH` / `FFMPEG_PATH`).
+- It reads `.env` and `data/music_bots.json`, reloads within 5 seconds when the dashboard changes bots or settings, and writes `data/music_status.json` every 10 seconds. The dashboard shows the player as stopped when that heartbeat is older than 45 seconds.
+- Run it on one machine only. `data/music_player.lock` blocks a second copy on the same machine, not on another machine.
+- Commands (default prefix `!`, per server): play/p, pause, resume/r, skip/s, stop, leave/dc, queue/q, nowplaying/np, loop/l, shuffle, volume/vol, remove/rm, autoplay/ap, help/h. Autoplay runs until someone stops it: it follows the `list=` of the link, then YouTube's Mix of the last song, skipping songs played in the session. Five failed autoplay songs in a row turn it off. Any text channel the bot can read works; the bot joins the caller's voice channel.
+- Several bots: a command is handled once. The bot already in the caller's voice channel answers; otherwise the first free bot that may connect joins.
+- YouTube may refuse datacenter IPs, so the player is meant to run on a home connection for now.
+- Tests: `cd music-bot; npm test`.
 
 ### Streamer registry
 

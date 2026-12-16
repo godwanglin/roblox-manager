@@ -58,6 +58,7 @@ type TikTokState struct {
 }
 
 type DiscordState struct {
+	GuildID    string     `json:"guildId,omitempty"`
 	ID         string     `json:"id"`
 	Username   string     `json:"username"`
 	GlobalName string     `json:"globalName,omitempty"`
@@ -126,6 +127,7 @@ func (s *Store) saveLocked() error {
 
 func clone(r *Record) Record {
 	c := *r
+	c.Live.Announcements = append([]Announcement(nil), r.Live.Announcements...)
 	c.History = append([]Event(nil), r.History...)
 	return c
 }

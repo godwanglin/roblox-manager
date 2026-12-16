@@ -13,6 +13,9 @@ import { Bans } from "./pages/Bans";
 import { Backups } from "./pages/Backups";
 import { Live } from "./pages/Live";
 import { Streamers } from "./pages/Streamers";
+import { isDiscord } from "./lib/router";
+import { EclipseMusic } from "./pages/EclipseMusic";
+import { Discord } from "./pages/Discord";
 import { Music as MusicPage } from "./pages/Music";
 import { Images } from "./pages/Images";
 import { Audit } from "./pages/Audit";
@@ -39,7 +42,11 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   const { universe, universesError, page, go, refreshTick } = useApp();
 
   let body;
-  if (!universe) {
+  if (page === "eclipse") {
+    body = <EclipseMusic />;
+  } else if (isDiscord(page)) {
+    body = <Discord apps={page === "apps"} ticket={page === "ticket"} />;
+  } else if (!universe) {
     body = universesError ? <Alert title="Gagal memuat daftar game">{universesError}</Alert> : <Loading text="Memuat game" />;
   } else {
     switch (page) {
@@ -62,7 +69,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   // key: switching game or pressing "Muat ulang" remounts the page so it re-reads everything
   return (
     <Layout onLogout={onLogout}>
-      <div key={`${universe?.id}:${page}:${refreshTick}`}>{body}</div>
+      <div key={`${isDiscord(page) ? "" : universe?.id}:${page}:${refreshTick}`}>{body}</div>
     </Layout>
   );
 }

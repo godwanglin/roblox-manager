@@ -24,9 +24,11 @@ import (
 	"hihu-dashboard/internal/config"
 	"hihu-dashboard/internal/images"
 	"hihu-dashboard/internal/music"
+	"hihu-dashboard/internal/musicbots"
 	"hihu-dashboard/internal/opencloud"
 	"hihu-dashboard/internal/robloxweb"
 	"hihu-dashboard/internal/streamers"
+	"hihu-dashboard/internal/warden"
 )
 
 type Server struct {
@@ -44,9 +46,14 @@ type Server struct {
 	keyAt    time.Time
 	cache    *readCache
 
-	streamers *streamers.Service
-	music     *music.Manager
-	images    *images.Manager
+	streamers     *streamers.Service
+	warden        *warden.Bot
+	discordWrite  sync.Mutex
+	musicBotsOnce sync.Once
+	musicBots     *musicbots.Store
+	musicBotsErr  error
+	music         *music.Manager
+	images        *images.Manager
 }
 
 // SetMusic turns on the Upload Music routes. Without it they answer 503.
@@ -123,6 +130,23 @@ func (s *Server) Handler() http.Handler {
 	h("GET /api/backups/{u}/{snap}/entries", s.snapshotEntries)
 	h("GET /api/backups/{u}/{snap}/entry", s.snapshotEntry)
 	h("POST /api/backups/{u}/{snap}/restore", s.restoreEntry)
+
+	s.registerMusicBots(mux)
+	h("GET /api/discord/guilds", s.discordGuilds)
+	h("GET /api/discord/apps", s.discordApps)
+	h("PUT /api/discord/access-gate", s.accessGate)
+	h("PUT /api/discord/admin-call", s.adminCall)
+	h("GET /api/discord/tickets", s.tickets)
+	h("POST /api/discord/tickets/{id}", s.tickets)
+	h("GET /api/discord/role-cards", s.roleCards)
+	h("POST /api/discord/member-roles", s.createMemberRole)
+	h("PUT /api/discord/role-cards", s.roleCards)
+	h("PUT /api/discord/apps/{app}", s.discordApps)
+	h("POST /api/discord/apps/{app}/test", s.testGreeting)
+	h("GET /api/discord/channels", s.discordChannels)
+	h("POST /api/discord/channels", s.discordChannels)
+	h("PUT /api/discord/channels/{id}", s.changeDiscordChannel)
+	h("DELETE /api/discord/channels/{id}", s.changeDiscordChannel)
 
 	// streamer registry (role in the game's data store + local TikTok / Discord metadata)
 	h("GET /api/streamers/config", s.streamerConfig)

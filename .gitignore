@@ -5,3 +5,7 @@ data/
 backend/*.exe
 node_modules/
 frontend/dist/
+
+# local agent instructions (contain VPS details; repo is public)
+AGENTS.md
+CLAUDE.md

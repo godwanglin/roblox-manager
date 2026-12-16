@@ -1,9 +1,8 @@
 // Package warden is the Discord bot "Eclipse Warden" running inside the dashboard
 // backend (gateway connection, so it shows online and needs no public URL).
 //
-//   - On start it makes sure the server has the category (DISCORD_CATEGORY), the claim
-//     channel (DISCORD_CLAIM_CHANNEL) with a "Daftar Streamer" button, and the live channel
-//     (DISCORD_LIVE_CHANNEL); missing ones are created, existing ones are reused.
+//   - First startup bootstraps the primary guild. Subsequent starts respect saved
+//     Apps connections, including paused or disconnected features.
 //   - The button opens a form (Roblox + TikTok). The Discord account is the clicker.
 //     Valid forms become pending requests that an admin approves in the dashboard.
 //   - Every LIVE_CHECK_INTERVAL it checks TikTok LIVE of every streamer with a role and
@@ -12,11 +11,9 @@ package warden
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -25,6 +22,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
+	"hihu-dashboard/internal/audit"
 	"hihu-dashboard/internal/config"
 	"hihu-dashboard/internal/streamers"
 )
@@ -42,10 +40,11 @@ const (
 )
 
 type state struct {
-	CategoryID     string `json:"categoryId"`
-	ClaimChannelID string `json:"claimChannelId"`
-	ClaimMessageID string `json:"claimMessageId"`
-	LiveChannelID  string `json:"liveChannelId"`
+	Guilds         map[string]Apps `json:"guilds,omitempty"`
+	CategoryID     string          `json:"categoryId"`
+	ClaimChannelID string          `json:"claimChannelId"`
+	ClaimMessageID string          `json:"claimMessageId"`
+	LiveChannelID  string          `json:"liveChannelId"`
 }
 
 // Status is shown on the dashboard's Streamer page.
@@ -60,17 +59,54 @@ type Status struct {
 }
 
 type Bot struct {
-	cfg    *config.Config
-	svc    *streamers.Service
-	logger *log.Logger
-	s      *discordgo.Session
-	guild  string
+	helpMu      sync.Mutex
+	gateChanges chan struct{}
+	roleLocks   [64]sync.Mutex
+	roleAudit   *audit.Log
+	cfg         *config.Config
+	svc         *streamers.Service
+	logger      *log.Logger
+	s           *discordgo.Session
+	guild       string
+	localGuild  string // Non-empty only for the explicitly scoped local gateway.
+	closed      chan struct{}
 
-	mu        sync.Mutex
-	st        state
-	statePath string
-	status    Status
-	setupOnce sync.Mutex
+	mu                          sync.Mutex
+	st                          state
+	statePath                   string
+	status                      Status
+	setupOnce                   sync.RWMutex
+	sampleOnce                  sync.Once
+	boostIDs                    [256]string
+	boostCursor                 int
+	sampleBanner, samplePreview []byte
+}
+
+func newBot(cfg *config.Config, svc *streamers.Service, logger *log.Logger) (*Bot, error) {
+	s, err := discordgo.New("Bot " + cfg.DiscordToken)
+	if err != nil {
+		return nil, err
+	}
+	s.Identify.Intents = discordgo.IntentsGuilds | discordgo.IntentsGuildMembers | discordgo.IntentsGuildMessages | discordgo.IntentsGuildMessageReactions
+	b := &Bot{cfg: cfg, svc: svc, logger: logger, s: s, guild: cfg.DiscordGuildID, statePath: filepath.Join(cfg.DataDir, "discord_state.json")}
+	if err := b.loadState(); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+// NewREST manages panels without opening a second gateway or starting live jobs.
+func NewREST(ctx context.Context, cfg *config.Config, svc *streamers.Service, logger *log.Logger) (*Bot, error) {
+	b, err := newBot(cfg, svc, logger)
+	if err != nil {
+		return nil, err
+	}
+	user, err := b.s.User("@me", discordgo.WithContext(ctx))
+	if err != nil || user == nil || !user.Bot || user.ID == "" {
+		return nil, errors.New("identitas bot Discord tidak tersedia")
+	}
+	b.s.State.User = user
+	return b, nil
 }
 
 // Start connects the bot. Returns nil (and no error) when the bot isn't configured.
@@ -78,17 +114,72 @@ func Start(ctx context.Context, cfg *config.Config, svc *streamers.Service, logg
 	if cfg.DiscordToken == "" || cfg.DiscordGuildID == "" {
 		return nil, nil
 	}
-	s, err := discordgo.New("Bot " + cfg.DiscordToken)
+	b, err := newBot(cfg, svc, logger)
 	if err != nil {
 		return nil, err
 	}
-	s.Identify.Intents = discordgo.IntentsGuilds | discordgo.IntentsGuildMembers
-	b := &Bot{cfg: cfg, svc: svc, logger: logger, s: s, guild: cfg.DiscordGuildID, statePath: filepath.Join(cfg.DataDir, "discord_state.json")}
-	b.loadState()
+	return b.connect(ctx)
+}
+
+// StartLocal handles events for one test guild. Never bootstrap the primary guild.
+func StartLocal(ctx context.Context, cfg *config.Config, svc *streamers.Service, logger *log.Logger, guild string) (*Bot, error) {
+	if guild == "" || guild == cfg.DiscordGuildID || svc == nil || svc.Bot == nil || svc.Store == nil || svc.Requests == nil {
+		return nil, errors.New("pilih server uji terpisah dari server utama")
+	}
+	check, stop := context.WithTimeout(ctx, 15*time.Second)
+	defer stop()
+	if _, problem := svc.Bot.LookupGuild(check, guild, true); problem != nil {
+		return nil, errors.New("server uji tidak dapat diakses")
+	}
+	b, err := newBot(cfg, svc, logger)
+	if err != nil {
+		return nil, err
+	}
+	b.localGuild = guild
+	svc.QueueOnly = true
+	return b.connect(ctx)
+}
+
+func (b *Bot) handlesGuild(id string) bool {
+	return id != "" && (b.localGuild == "" || id == b.localGuild)
+}
+
+func (b *Bot) OnlineFor(guild string) bool {
+	if !b.handlesGuild(guild) || !b.Status().Connected {
+		return false
+	}
+	if b.localGuild == "" {
+		return true
+	}
+	g, err := b.s.State.Guild(guild)
+	return err == nil && g != nil && !g.Unavailable
+}
+
+func (b *Bot) connect(ctx context.Context) (*Bot, error) {
+	b.closed = make(chan struct{})
+	svc, logger := b.svc, b.logger
+	s := b.s
 
 	s.AddHandler(b.onReady)
+	b.gateChanges = make(chan struct{}, 1)
+	s.AddHandler(func(_ *discordgo.Session, e *discordgo.ChannelCreate) {
+		if e.Channel != nil && b.handlesGuild(e.GuildID) {
+			if g := b.Apps(e.GuildID).Gate; g != nil && g.Enabled {
+				select {
+				case b.gateChanges <- struct{}{}:
+				default:
+				}
+			}
+		}
+	})
+	s.AddHandler(func(_ *discordgo.Session, e *discordgo.GuildMemberUpdate) { b.syncPass(e.Member) })
+	s.AddHandler(func(_ *discordgo.Session, e *discordgo.GuildMemberAdd) { b.syncPass(e.Member) })
 	s.AddHandler(b.onInteraction)
+	s.AddHandler(func(_ *discordgo.Session, e *discordgo.MessageReactionAdd) { b.roleReaction(e.MessageReaction) })
+	s.AddHandler(func(_ *discordgo.Session, e *discordgo.MessageReactionRemove) { b.roleReaction(e.MessageReaction) })
 	s.AddHandler(b.onMemberRemove)
+	s.AddHandler(b.onMemberAdd)
+	s.AddHandler(b.onBoost)
 	s.AddHandler(func(_ *discordgo.Session, _ *discordgo.Disconnect) {
 		b.setStatus(func(st *Status) { st.Connected = false })
 		logger.Printf("discord bot: disconnected, reconnecting")
@@ -102,14 +193,13 @@ func Start(ctx context.Context, cfg *config.Config, svc *streamers.Service, logg
 		logger.Printf("discord bot: session resumed")
 	})
 	if err := s.Open(); err != nil {
-		// 4014 = "Server Members Intent" is off in the Developer Portal. It only powers the
-		// instant "left the server" event; the periodic tracker still catches leavers.
+		// Without member events only the periodic streamer tracker can detect leavers.
 		if !strings.Contains(err.Error(), "4014") {
 			return nil, fmt.Errorf("discord gateway: %w", err)
 		}
 		logger.Printf("discord bot: Server Members Intent is off, running without instant leave events")
 		s.Close()
-		s.Identify.Intents = discordgo.IntentsGuilds
+		s.Identify.Intents = discordgo.IntentsGuilds | discordgo.IntentsGuildMessages | discordgo.IntentsGuildMessageReactions
 		if err := s.Open(); err != nil {
 			return nil, fmt.Errorf("discord gateway: %w", err)
 		}
@@ -130,9 +220,12 @@ func Start(ctx context.Context, cfg *config.Config, svc *streamers.Service, logg
 	go func() {
 		<-ctx.Done()
 		s.Close()
+		close(b.closed)
 	}()
 	return b, nil
 }
+
+func (b *Bot) WaitClosed() { <-b.closed }
 
 func (b *Bot) Status() Status {
 	b.mu.Lock()
@@ -144,22 +237,6 @@ func (b *Bot) setStatus(fn func(*Status)) {
 	b.mu.Lock()
 	fn(&b.status)
 	b.mu.Unlock()
-}
-
-func (b *Bot) loadState() {
-	if raw, err := os.ReadFile(b.statePath); err == nil {
-		json.Unmarshal(raw, &b.st)
-	}
-}
-
-func (b *Bot) saveState() {
-	b.mu.Lock()
-	raw, _ := json.MarshalIndent(b.st, "", "  ")
-	b.mu.Unlock()
-	tmp := b.statePath + ".tmp"
-	if os.WriteFile(tmp, raw, 0o600) == nil {
-		os.Rename(tmp, b.statePath)
-	}
 }
 
 // ---------------------------------------------------------------- setup
@@ -185,116 +262,22 @@ func explain(err error) error {
 	return err
 }
 
-func sameName(a, b string) bool {
-	norm := func(s string) string { return strings.ToLower(strings.ReplaceAll(strings.TrimSpace(s), " ", "-")) }
-	return norm(a) == norm(b)
-}
-
-// setup finds or creates the category + both channels and (re)posts the claim panel.
+// setup refreshes the registration panels linked in Discord Apps. It never creates
+// channels: claim and live are chosen per server on the Apps page.
 func (b *Bot) setup() error {
+	if b.localGuild != "" {
+		return nil
+	}
 	b.setupOnce.Lock()
 	defer b.setupOnce.Unlock()
-	chans, err := b.s.GuildChannels(b.guild)
-	if err != nil {
-		return explain(err)
-	}
-	botID := b.s.State.User.ID
-	byID := map[string]*discordgo.Channel{}
-	for _, c := range chans {
-		byID[c.ID] = c
-	}
-	find := func(saved string, typ discordgo.ChannelType, name, parent string) *discordgo.Channel {
-		if c, ok := byID[saved]; ok && saved != "" && c.Type == typ {
-			return c
-		}
-		var any *discordgo.Channel
-		for _, c := range chans {
-			if c.Type == typ && sameName(c.Name, name) {
-				if parent == "" || c.ParentID == parent {
-					return c
-				}
-				if any == nil {
-					any = c
-				}
-			}
-		}
-		return any
-	}
-
-	b.mu.Lock()
-	st := b.st
-	b.mu.Unlock()
-
-	cat := find(st.CategoryID, discordgo.ChannelTypeGuildCategory, b.cfg.DiscordCategory, "")
-	if cat == nil {
-		cat, err = b.s.GuildChannelCreateComplex(b.guild, discordgo.GuildChannelCreateData{Name: b.cfg.DiscordCategory, Type: discordgo.ChannelTypeGuildCategory})
-		if err != nil {
-			return fmt.Errorf("buat kategori %s: %w", b.cfg.DiscordCategory, explain(err))
-		}
-		b.logger.Printf("discord: created category %s", cat.Name)
-	}
-
-	// only the bot posts in its own channels; everyone else reads
-	readOnly := []*discordgo.PermissionOverwrite{
-		{ID: b.guild, Type: discordgo.PermissionOverwriteTypeRole, Deny: discordgo.PermissionSendMessages},
-		{ID: botID, Type: discordgo.PermissionOverwriteTypeMember, Allow: discordgo.PermissionViewChannel | discordgo.PermissionSendMessages |
-			discordgo.PermissionEmbedLinks | discordgo.PermissionReadMessageHistory | discordgo.PermissionMentionEveryone},
-	}
-	mk := func(saved, name, topic string) (*discordgo.Channel, error) {
-		if c := find(saved, discordgo.ChannelTypeGuildText, name, cat.ID); c != nil {
-			return c, nil
-		}
-		c, err := b.s.GuildChannelCreateComplex(b.guild, discordgo.GuildChannelCreateData{
-			Name: name, Type: discordgo.ChannelTypeGuildText, ParentID: cat.ID, Topic: topic, PermissionOverwrites: readOnly,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("buat channel #%s: %w", name, explain(err))
-		}
-		b.logger.Printf("discord: created channel #%s", c.Name)
-		return c, nil
-	}
-	claim, err := mk(st.ClaimChannelID, b.cfg.DiscordClaim, "Daftar jadi streamer Mount HIHU: klik tombol Daftar Streamer.")
-	if err != nil {
-		return err
-	}
-	live, err := mk(st.LiveChannelID, b.cfg.DiscordLive, "Notifikasi otomatis saat streamer Mount HIHU sedang live di TikTok.")
-	if err != nil {
-		return err
-	}
-
-	b.mu.Lock()
-	b.st.CategoryID, b.st.ClaimChannelID, b.st.LiveChannelID = cat.ID, claim.ID, live.ID
-	msgID := b.st.ClaimMessageID
-	b.mu.Unlock()
-
-	panel := b.panel()
-	if msgID != "" {
-		if _, err := b.s.ChannelMessage(claim.ID, msgID); err == nil {
-			_, err = b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: msgID, Channel: claim.ID, Embeds: &panel.Embeds, Components: &panel.Components})
-			if err != nil {
-				return fmt.Errorf("perbarui pesan pendaftaran: %w", explain(err))
-			}
-		} else {
-			msgID = ""
-		}
-	}
-	if msgID == "" {
-		m, err := b.s.ChannelMessageSendComplex(claim.ID, panel)
-		if err != nil {
-			return fmt.Errorf("kirim pesan pendaftaran ke #%s: %w", claim.Name, explain(err))
-		}
-		msgID = m.ID
-	}
-	b.mu.Lock()
-	b.st.ClaimMessageID = msgID
-	b.mu.Unlock()
-	b.saveState()
-	b.setStatus(func(st *Status) { st.ClaimChannel, st.LiveChannel = claim.Name, live.Name })
-	b.logger.Printf("discord: ready in #%s and #%s", claim.Name, live.Name)
-	return nil
+	return b.refreshPanels()
 }
 
-func (b *Bot) panel() *discordgo.MessageSend {
+func (b *Bot) panel(live string) *discordgo.MessageSend {
+	intro := "Streamer dapat fitur khusus di Mount HIHU: interaksi penonton dan title **STREAMER**."
+	if live != "" {
+		intro += " Live TikTok diumumkan di <#" + live + ">."
+	}
 	group := "https://www.roblox.com/communities/" + strconv.FormatInt(b.cfg.StreamerGroupID, 10)
 	rules := []string{
 		"Akun Roblox sudah join komunitas **Eclipse Ascenders**",
@@ -310,10 +293,10 @@ func (b *Bot) panel() *discordgo.MessageSend {
 	return &discordgo.MessageSend{
 		Embeds: []*discordgo.MessageEmbed{{
 			Title: "Daftar streamer Mount HIHU",
-			Description: "Streamer dapat fitur khusus di Mount HIHU: interaksi penonton, title **STREAMER**, dan pengumuman otomatis di <#" + b.liveChannelID() + "> setiap kamu live di TikTok.\n\n" +
+			Description: intro + "\n\n" +
 				"**Syarat**\n" + list + "\n" +
 				"Klik **Daftar streamer**, isi username Roblox dan TikTok. Admin akan mengecek lalu menyetujui. Hasilnya dikirim lewat DM.\n" +
-				"Sudah punya role streamer di game? Daftar di sini juga, langsung diterima otomatis supaya live kamu ikut diumumkan.",
+				"Sudah punya role streamer di game? Daftar di sini juga, pendaftaranmu bisa diterima otomatis.",
 			Color: colorRed,
 		}},
 		Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
@@ -323,21 +306,22 @@ func (b *Bot) panel() *discordgo.MessageSend {
 	}
 }
 
-func (b *Bot) liveChannelID() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.st.LiveChannelID
-}
-
 // ---------------------------------------------------------------- interactions
 
 func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate) {
-	if i.GuildID != b.guild || i.Member == nil || i.Member.User == nil {
+	if !b.handlesGuild(i.GuildID) {
+		return
+	}
+	apps := b.Apps(i.GuildID)
+	if b.helpInteraction(i, apps.Help) {
+		return
+	}
+	if !apps.accepts(i.ChannelID) || i.Member == nil || i.Member.User == nil {
 		return
 	}
 	switch i.Type {
 	case discordgo.InteractionMessageComponent:
-		if i.MessageComponentData().CustomID == idRegister {
+		if i.Message != nil && i.Message.ID == apps.MessageID && i.MessageComponentData().CustomID == idRegister {
 			b.openForm(i)
 		}
 	case discordgo.InteractionModalSubmit:
@@ -398,7 +382,7 @@ func (b *Bot) submitForm(i *discordgo.InteractionCreate) {
 	roblox, tiktok := formValue(d, idRoblox), formValue(d, idTikTok)
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
-	res := b.svc.SubmitFromDiscord(ctx, i.Member.User.ID, roblox, tiktok)
+	res := b.svc.SubmitFromDiscord(ctx, i.GuildID, i.Member.User.ID, roblox, tiktok)
 
 	var embed *discordgo.MessageEmbed
 	comps := []discordgo.MessageComponent{}
@@ -432,8 +416,10 @@ func (b *Bot) submitForm(i *discordgo.InteractionCreate) {
 		if res.AutoRole != "" {
 			// already a streamer in the game: accepted at once, no admin needed
 			embed.Title = "Pendaftaran diterima"
-			embed.Description = fmt.Sprintf("Kamu sudah punya role **%s** di Mount HIHU, jadi pendaftaranmu langsung diterima.\nSetiap kamu live di TikTok, bot mengumumkannya di <#%s>.",
-				streamers.Roles[res.AutoRole], b.liveChannelID())
+			embed.Description = fmt.Sprintf("Kamu sudah punya role **%s** di Mount HIHU, jadi pendaftaranmu langsung diterima.", streamers.Roles[res.AutoRole])
+			if live := b.Apps(i.GuildID).Live.active(); live != "" {
+				embed.Description += "\nLive TikTok diumumkan di <#" + live + ">."
+			}
 			embed.Footer = &discordgo.MessageEmbedFooter{Text: "Eclipse Warden · Mount HIHU"}
 		} else if len(res.Warnings) > 0 {
 			embed.Color = colorWarn // sent, but the admin has to look at something by hand
@@ -448,12 +434,20 @@ func (b *Bot) submitForm(i *discordgo.InteractionCreate) {
 
 // a streamer leaving the server shows up in their history right away (not at the next tracker pass)
 func (b *Bot) onMemberRemove(_ *discordgo.Session, m *discordgo.GuildMemberRemove) {
-	if m.GuildID != b.guild || m.User == nil {
+	if m == nil || m.Member == nil || m.User == nil || !b.handlesGuild(m.GuildID) {
+		return
+	}
+	defer b.memberNotice("goodbye", m.Member)
+	if b.localGuild != "" {
 		return
 	}
 	u := b.svc.Universe()
 	for _, r := range b.svc.Store.List(u) {
-		if r.Discord.ID == m.User.ID {
+		guild := r.Discord.GuildID
+		if guild == "" {
+			guild = b.guild
+		}
+		if guild == m.GuildID && r.Discord.ID == m.User.ID {
 			go func(id int64) {
 				ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 				defer cancel()

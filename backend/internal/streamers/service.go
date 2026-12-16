@@ -30,8 +30,9 @@ type Service struct {
 	hc     *http.Client
 	busy   sync.Map // "u/id" -> struct{}: one write per streamer at a time
 
-	Requests *RequestStore
-	Settings *SettingsStore
+	Requests  *RequestStore
+	QueueOnly bool // Local gateway must not grant roles in the live game.
+	Settings  *SettingsStore
 	// Notify tells a Discord user the outcome of their request (set by the bot; may be nil)
 	Notify func(discordID string, ok bool, title, text string)
 	// BotStatus reports the Discord bot connection / channels (set by the bot; may be nil)
@@ -53,6 +54,7 @@ func (s *Service) Universe() string { return s.cfg.StreamerUniverse }
 // ---------------------------------------------------------------- validation
 
 type Input struct {
+	GuildID      string `json:"-"`       // Set only for a verified gateway interaction.
 	Roblox       string `json:"roblox"`  // username or user ID
 	TikTok       string `json:"tiktok"`  // username, @username or profile link
 	Discord      string `json:"discord"` // username or user ID
@@ -157,7 +159,7 @@ func (s *Service) Check(ctx context.Context, u string, in Input) CheckResult {
 	}()
 	go func() {
 		defer wg.Done()
-		res.Discord = s.checkDiscord(ctx, in.Discord)
+		res.Discord = s.checkDiscord(ctx, in.Discord, in.GuildID)
 	}()
 	wg.Wait()
 
@@ -188,7 +190,7 @@ func (s *Service) Check(ctx context.Context, u string, in Input) CheckResult {
 	return res
 }
 
-func (s *Service) checkDiscord(ctx context.Context, raw string) DiscordCheck {
+func (s *Service) checkDiscord(ctx context.Context, raw, guild string) DiscordCheck {
 	var d DiscordCheck
 	q := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), "@"))
 	if q == "" {
@@ -199,7 +201,13 @@ func (s *Service) checkDiscord(ctx context.Context, raw string) DiscordCheck {
 		d.Status, d.Error = DiscordUnconfigured, discord.ErrNotConfigured.Error()
 		return d
 	}
-	m, err := s.Bot.FindMember(ctx, q)
+	var m *discord.Member
+	var err error
+	if guild != "" {
+		m, err = s.Bot.GuildMember(ctx, guild, q)
+	} else {
+		m, err = s.Bot.FindMember(ctx, q)
+	}
 	if err != nil {
 		d.Status, d.Error = DiscordError, err.Error()
 		return d
@@ -319,7 +327,7 @@ func (s *Service) Register(ctx context.Context, u string, in Input, remote strin
 		r.Group = GroupState{Member: chk.Group.Member, Role: chk.Group.Role, Rank: chk.Group.Rank, CheckedAt: now}
 		r.TikTok = TikTokState{Username: chk.TikTok.Username, Status: chk.TikTok.Status, Nickname: chk.TikTok.Nickname, CheckedAt: now}
 		du := chk.Discord.User
-		r.Discord = DiscordState{ID: du.ID, Username: du.Username, GlobalName: du.GlobalName, Avatar: chk.Discord.Avatar,
+		r.Discord = DiscordState{GuildID: in.GuildID, ID: du.ID, Username: du.Username, GlobalName: du.GlobalName, Avatar: chk.Discord.Avatar,
 			InServer: true, JoinedAt: chk.Discord.JoinedAt, CheckedAt: now}
 		r.Note = strings.TrimSpace(in.Note)
 		r.Game = gs
@@ -406,7 +414,11 @@ func (s *Service) refresh(ctx context.Context, u string, rec Record, withTikTok,
 	var mem *discord.Member
 	dErr, dChecked := "", false
 	if s.Bot.Configured() && rec.Discord.ID != "" {
-		m, err := s.Bot.MemberByID(ctx, rec.Discord.ID)
+		guild := rec.Discord.GuildID
+		if guild == "" {
+			guild = s.Bot.GuildID()
+		}
+		m, err := s.Bot.GuildMember(ctx, guild, rec.Discord.ID)
 		if err != nil {
 			dErr = shortErr(err)
 		} else {

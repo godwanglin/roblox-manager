@@ -144,10 +144,13 @@ export function Modal({ open, onClose, title, sub, children, footer, wide }: {
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    const dialog = ref.current;
+    if (open && dialog && !dialog.contains(document.activeElement)) dialog.focus();
+  }, [open]);
+  useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
-    ref.current?.focus();
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
   if (!open) return null;

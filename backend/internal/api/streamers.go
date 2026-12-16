@@ -2,11 +2,13 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
 	"time"
 
+	"hihu-dashboard/internal/audit"
 	"hihu-dashboard/internal/streamers"
 )
 
@@ -231,7 +233,16 @@ func (s *Server) approveStreamerRequest(w http.ResponseWriter, r *http.Request) 
 		streamerFail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"record": rec})
+	warning := "Verified Streamer belum terhubung di server pendaftar."
+	req, ok := svc.Requests.Get(u, r.PathValue("id"))
+	if ok && req.Status == streamers.ReqApproved && !req.Auto && req.DiscordID == rec.Discord.ID && req.GuildID == rec.Discord.GuildID && req.GuildID != "" && s.warden != nil {
+		if err := s.warden.GrantVerified(ctx, req.GuildID, req.DiscordID, remote(r)); err != nil {
+			warning = err.Error()
+		} else {
+			warning = ""
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"record": rec, "warning": warning})
 }
 
 func (s *Server) rejectStreamerRequest(w http.ResponseWriter, r *http.Request) {
@@ -258,8 +269,11 @@ func (s *Server) rejectStreamerRequest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"request": req})
 }
 
-// POST /api/streamers/bot/setup: find / create the bot's category + channels again.
+// POST /api/streamers/bot/setup: refresh the registration panels linked in Discord Apps.
 func (s *Server) streamerBotSetup(w http.ResponseWriter, r *http.Request) {
+	if !confirmed(w, r) {
+		return
+	}
 	svc, ok := s.streamerSvc(w)
 	if !ok {
 		return
@@ -268,10 +282,16 @@ func (s *Server) streamerBotSetup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "bot Discord tidak tersambung")
 		return
 	}
-	if err := svc.BotSetup(); err != nil {
-		writeErr(w, http.StatusBadGateway, err.Error())
+	before, _ := json.Marshal(svc.BotStatus())
+	err := svc.BotSetup()
+	event := audit.Event{Action: "discord.apps.sync", Target: "streamer", Before: before, Remote: remote(r), OK: err == nil}
+	if err != nil {
+		event.Error = "Sinkronisasi panel gagal. Periksa kanal dan izin bot di Apps."
+		s.audit.Write(event)
+		writeErr(w, http.StatusBadGateway, event.Error)
 		return
 	}
+	s.audit.Write(event)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "bot": svc.BotStatus()})
 }
 

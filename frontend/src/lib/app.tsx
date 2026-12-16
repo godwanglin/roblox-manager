@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { CircleCheck, CircleX, Info, X } from "lucide-react";
 import { api, bypassCache, type Universe } from "./api";
 import { useLocalState } from "./hooks";
-import { legacyHashPage, navigate, routePath, useRoute, type Page } from "./router";
+import { isDiscord, legacyHashPage, navigate, routePath, useRoute, type Page } from "./router";
 import { ICON, Modal } from "../components/ui";
 
 type ToastTone = "success" | "danger" | "info";
@@ -71,13 +71,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // The URL decides the game. "/" or an unknown game falls back to the last one used, then HIHU.
   const route = useRoute();
   const universe = useMemo(
-    () => universes.find((u) => slugOf(u) === route.slug || u.id === route.slug) ?? null,
-    [universes, route.slug],
+    () => isDiscord(route.page)
+      ? universes.find((u) => u.id === selected) ?? universes[0] ?? null
+      : universes.find((u) => slugOf(u) === route.slug || u.id === route.slug) ?? null,
+    [universes, route.slug, route.page, selected],
   );
   const page: Page = route.page ?? "overview";
 
   useEffect(() => {
-    if (!universes.length) return;
+    if (!universes.length || isDiscord(route.page)) return;
     if (universe && route.page) {
       if (universe.id !== selected) setSelected(universe.id);
       if (slugOf(universe) !== route.slug) navigate(routePath(slugOf(universe), route.page), true); // /universe/<id>/.. -> slug
@@ -87,7 +89,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     navigate(routePath(slugOf(target), route.page ?? legacyHashPage() ?? "overview"), true);
   }, [universes, universe, route.slug, route.page, selected, setSelected]);
 
-  const go = useCallback((p: Page) => universe && navigate(routePath(slugOf(universe), p)), [universe]);
+  const go = useCallback((p: Page) => navigate(routePath(universe ? slugOf(universe) : "", p)), [universe]);
   const pick = useCallback((id: string) => {
     const u = universes.find((x) => x.id === id);
     if (u) navigate(routePath(slugOf(u), page));

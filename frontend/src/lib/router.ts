@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 // Path routing: /universe/<game-slug>/<page>. The game in the URL decides which universe
 // every page reads, so a link always opens the same game.
-export const PAGES = ["overview", "servers", "players", "datastores", "leaderboard", "bans", "backups", "streamers", "music", "images", "live", "audit", "settings"] as const;
+export const PAGES = ["overview", "servers", "players", "datastores", "leaderboard", "bans", "backups", "streamers", "discord", "apps", "eclipse", "ticket", "music", "images", "live", "audit", "settings"] as const;
 export type Page = (typeof PAGES)[number];
 
 export type Route = { slug: string; page: Page | null };
@@ -13,7 +13,15 @@ function isPage(p: string | undefined): p is Page {
   return !!p && (PAGES as readonly string[]).includes(p);
 }
 
+export function isDiscord(page: Page | null) {
+  return page === "eclipse" || page === "discord" || page === "apps" || page === "ticket";
+}
+
 function parse(): Route {
+  if (window.location.pathname === "/discord/music") return { slug: "", page: "eclipse" };
+  if (window.location.pathname === "/discord/ticket") return { slug: "", page: "ticket" };
+  if (window.location.pathname === "/discord/apps") return { slug: "", page: "apps" };
+  if (window.location.pathname === "/discord") return { slug: "", page: "discord" };
   const m = /^\/universe\/([^/]+)(?:\/([^/?#]+))?/.exec(window.location.pathname);
   return { slug: m ? decodeURIComponent(m[1]) : "", page: m && isPage(m[2]) ? m[2] : null };
 }
@@ -31,6 +39,11 @@ export function navigate(path: string, replace = false) {
 }
 
 export function routePath(slug: string, page: Page): string {
+  if (page === "eclipse") return "/discord/music";
+  if (page === "ticket") return "/discord/ticket";
+  if (page === "apps") return "/discord/apps";
+  if (page === "discord") return "/discord";
+  if (!slug) return "/";
   return `/universe/${encodeURIComponent(slug)}/${page}`;
 }
 

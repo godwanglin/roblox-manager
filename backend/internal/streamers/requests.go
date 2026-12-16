@@ -15,6 +15,7 @@ import (
 
 // Request = a self-registration from the Discord claim channel, waiting for an admin.
 type Request struct {
+	GuildID  string `json:"guildId,omitempty"`
 	ID       string `json:"id"`
 	Universe string `json:"universe"`
 	Status   string `json:"status"` // pending / approved / rejected

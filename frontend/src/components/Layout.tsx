@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Archive, Check, ChevronDown, Database, Gamepad2, History, Image, LayoutDashboard, LogOut, PanelLeft,
-  Megaphone, Music, RefreshCw, Search, Server, Settings, ShieldBan, Trophy, Video, type LucideIcon,
+  Archive, Blocks, Bot, Check, ChevronDown, Database, Gamepad2, History, Image, LayoutDashboard, LogOut, PanelLeft,
+  Headphones, Megaphone, Music, RefreshCw, Search, Server, Settings, ShieldBan, Ticket, Trophy, Video, type LucideIcon,
 } from "lucide-react";
 import { gameName, slugOf, useApp } from "../lib/app";
-import { routePath, type Page } from "../lib/router";
+import { isDiscord, routePath, type Page } from "../lib/router";
 import { ICON } from "./ui";
 
 export type { Page } from "../lib/router";
@@ -20,6 +20,10 @@ const NAV: { page: Page; label: string; icon: LucideIcon }[] = [
   { page: "streamers", label: "Streamer", icon: Video },
 ];
 const NAV2: { page: Page; label: string; icon: LucideIcon }[] = [
+  { page: "discord", label: "Discord", icon: Bot },
+  { page: "apps", label: "Apps", icon: Blocks },
+  { page: "ticket", label: "Ticket", icon: Ticket },
+  { page: "eclipse", label: "Eclipse Music", icon: Headphones },
   { page: "music", label: "Upload Music", icon: Music },
   { page: "images", label: "Upload Gambar", icon: Image },
   { page: "live", label: "Pengumuman", icon: Megaphone },
@@ -37,7 +41,7 @@ export function Layout({ onLogout, children }: { onLogout: () => void; children:
     items.map((n) => (
       <a
         key={n.page}
-        href={universe ? routePath(slugOf(universe), n.page) : "/"}
+        href={routePath(universe ? slugOf(universe) : "", n.page)}
         onClick={(e) => {
           if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; // let the browser open a new tab
           e.preventDefault();
@@ -55,7 +59,7 @@ export function Layout({ onLogout, children }: { onLogout: () => void; children:
   return (
     <div className="flex min-h-screen">
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-sidebar flex-col border-r border-line bg-sidebar px-3 py-3.5 transition-[width,transform] duration-200
+        className={`fixed inset-y-0 left-0 z-40 flex w-sidebar flex-col overflow-y-auto border-r border-line bg-sidebar px-3 py-3.5 transition-[width,transform] duration-200
           ${collapsed ? "md:w-sidebar-collapsed" : ""} ${mobileOpen ? "max-md:translate-x-0" : "max-md:-translate-x-full"}`}
       >
         <div className={`flex items-center gap-2.5 overflow-hidden px-2 pt-1.5 pb-4 ${collapsed ? "md:justify-center" : ""}`}>
@@ -89,10 +93,10 @@ export function Layout({ onLogout, children }: { onLogout: () => void; children:
           >
             <PanelLeft className="size-[18px]" {...ICON} />
           </button>
-          <GamePicker />
+          {isDiscord(page) ? <span className="font-medium">{page === "eclipse" ? "Eclipse Music" : "Eclipse Warden"}</span> : <GamePicker />}
           <div className="ml-auto flex items-center gap-2">
             {universesError && <span className="pill pill-danger max-sm:hidden">Backend error</span>}
-            <button className="btn btn-ghost btn-sm" onClick={refresh} title="Ambil ulang dari Roblox. Data biasa disimpan 5 menit supaya kuota DataStore aman.">
+            <button className="btn btn-ghost btn-sm" onClick={refresh} title={isDiscord(page) ? "Muat ulang dari Discord" : "Ambil ulang dari Roblox. Data biasa disimpan 5 menit supaya kuota DataStore aman."}>
               <RefreshCw className="size-4" {...ICON} />
               <span className="max-sm:hidden">Muat ulang</span>
             </button>

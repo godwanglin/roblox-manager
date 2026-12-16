@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -74,10 +75,23 @@ func (b *Bot) applyLive(u string, r streamers.Record, info streamers.LiveInfo) {
 		})
 	case info.Live && (!prev.Live || prev.RoomID != info.RoomID):
 		// a new live: announce it (once per room)
-		ch, msgID := b.announce(r, info)
+		if prev.Live {
+			b.finishAnnouncements(r, prev)
+		}
+		var targets []streamers.Announcement
+		for guild, a := range b.snapshot() {
+			ch := a.Live.active()
+			if ch == "" {
+				continue
+			}
+			msg := b.announce(guild, ch, b.forGuild(r, guild), info)
+			if msg != "" {
+				targets = append(targets, streamers.Announcement{GuildID: guild, ChannelID: ch, MessageID: msg})
+			}
+		}
 		b.svc.Store.Update(u, r.UserID, func(rec *streamers.Record, _ bool) {
 			rec.Live = streamers.LiveState{Live: true, RoomID: info.RoomID, Title: info.Title, StartedAt: info.StartedAt,
-				Viewers: info.Viewers, MessageID: msgID, ChannelID: ch, CheckedAt: now}
+				Viewers: info.Viewers, Announcements: targets, CheckedAt: now}
 			if rec.Live.StartedAt.IsZero() {
 				rec.Live.StartedAt = now
 			}
@@ -89,7 +103,7 @@ func (b *Bot) applyLive(u string, r streamers.Record, info streamers.LiveInfo) {
 			rec.Live.Title, rec.Live.Viewers, rec.Live.CheckedAt, rec.Live.Error = info.Title, info.Viewers, now, ""
 		})
 	case prev.Live:
-		b.ended(r, prev)
+		b.finishAnnouncements(r, prev)
 		b.svc.Store.Update(u, r.UserID, func(rec *streamers.Record, _ bool) {
 			rec.Live.Live, rec.Live.EndedAt, rec.Live.CheckedAt, rec.Live.Error = false, now, now, ""
 			rec.Log("live", "Selesai live TikTok")
@@ -108,11 +122,51 @@ func orDash(s string) string {
 	return s
 }
 
-func (b *Bot) announce(r streamers.Record, info streamers.LiveInfo) (channelID, messageID string) {
-	ch := b.liveChannelID()
-	if ch == "" {
-		return "", ""
+func (b *Bot) forGuild(r streamers.Record, guild string) streamers.Record {
+	source := r.Discord.GuildID
+	if source == "" {
+		source = b.guild
 	}
+	if guild != source {
+		r.Discord.ID = ""
+	}
+	return r
+}
+
+func (b *Bot) finishAnnouncements(r streamers.Record, prev streamers.LiveState) {
+	if prev.ChannelID != "" && prev.MessageID != "" {
+		prev.Announcements = append(prev.Announcements, streamers.Announcement{GuildID: b.guild, ChannelID: prev.ChannelID, MessageID: prev.MessageID})
+	}
+	for _, target := range prev.Announcements {
+		if !b.handlesGuild(target.GuildID) || b.Apps(target.GuildID).Live.active() != target.ChannelID {
+			continue
+		}
+		prev.ChannelID, prev.MessageID = target.ChannelID, target.MessageID
+		b.ended(b.forGuild(r, target.GuildID), prev)
+	}
+}
+
+func (b *Bot) announce(guild, ch string, r streamers.Record, info streamers.LiveInfo) string {
+	// A pause or move must not complete while a ping is still in flight.
+	b.setupOnce.RLock()
+	defer b.setupOnce.RUnlock()
+	if !b.handlesGuild(guild) || b.Apps(guild).Live.active() != ch {
+		return ""
+	}
+	msg := liveMessage(r, info)
+	if b.localGuild != "" {
+		msg.Content = strings.TrimPrefix(msg.Content, "@everyone ")
+		msg.AllowedMentions = &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}}
+	}
+	m, err := b.s.ChannelMessageSendComplex(ch, msg)
+	if err != nil {
+		b.logger.Printf("discord: live announcement for %s: %v", r.Name, explain(err))
+		return ""
+	}
+	return m.ID
+}
+
+func liveMessage(r streamers.Record, info streamers.LiveInfo) *discordgo.MessageSend {
 	who := "**@" + r.TikTok.Username + "**"
 	if r.Discord.ID != "" {
 		who = "<@" + r.Discord.ID + ">"
@@ -146,19 +200,14 @@ func (b *Bot) announce(r streamers.Record, info streamers.LiveInfo) (channelID, 
 	if r.Discord.ID != "" {
 		users = append(users, r.Discord.ID)
 	}
-	m, err := b.s.ChannelMessageSendComplex(ch, &discordgo.MessageSend{
+	return &discordgo.MessageSend{
 		Content: "@everyone " + who + " sedang live di TikTok sekarang!",
 		Embeds:  []*discordgo.MessageEmbed{embed},
 		Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			discordgo.Button{Label: "Tonton live", Style: discordgo.LinkButton, URL: link},
 		}}},
 		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{discordgo.AllowedMentionTypeEveryone}, Users: users},
-	})
-	if err != nil {
-		b.logger.Printf("discord: live announcement for %s: %v", r.Name, explain(err))
-		return ch, ""
 	}
-	return ch, m.ID
 }
 
 func nick(n string) string {
