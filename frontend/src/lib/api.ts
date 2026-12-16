@@ -234,7 +234,7 @@ export type StreamerConfig = {
   universe: string;
   liveEvery: string;
   discord: {
-    configured: boolean; guildId: string; guildName?: string; error?: string;
+    configured: boolean; guildId: string; guilds?: { id: string; name: string }[]; error?: string;
     category: string; claimChannel: string; liveChannel: string;
     bot?: { connected: boolean; botName?: string; claimChannel?: string; liveChannel?: string; setupError?: string; liveError?: string; lastLiveScan?: string };
   };
@@ -288,7 +288,7 @@ export type StreamerCheck = {
   roblox: { ok: boolean; user?: RobloxUser; error?: string };
   group: { ok: boolean; member: boolean; groupId: number; groupName?: string; role?: string; rank?: number; error?: string };
   tiktok: { ok: boolean; username: string; status: string; nickname?: string; message?: string };
-  discord: { ok: boolean; status: string; user?: { id: string; username: string; global_name?: string }; avatar?: string; joinedAt?: string; error?: string };
+  discord: { ok: boolean; status: string; user?: { id: string; username: string; global_name?: string }; avatar?: string; joinedAt?: string; guildId?: string; error?: string };
   summit?: { ok: boolean; count: number; min: number; error?: string };
   existing?: StreamerRecord;
   problems: string[];

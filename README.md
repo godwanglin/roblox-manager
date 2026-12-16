@@ -82,7 +82,7 @@ All routes are under `/api` and use JSON. `{u}` is the universe ID. Entry keys a
 | GET | `/discord/channels` | `?guildId` selects a server the bot has joined. Add `accessFor=<channelID>` for current overwrites and selectable guild roles. |
 | PUT / DELETE | `/discord/channels/{id}` | **confirm**. Send `{guildId,before:{name,parent_id,accessVersion}}` and for PUT include `name,parent_id`. Optional `access` accepts public, private, readonly, default or roles with `roles:[{id,readOnly}]`. An empty parent removes the category. Reject stale changes, deletion of linked channels, and nonempty categories. |
 | POST | `/discord/channels` | **confirm**. `{guildId, name, type, parent_id?}` creates text (0), voice (2) or category (4). Rechecks bot membership, View Channel and Manage Channels before writing. |
-| GET | `/streamers/config` | group, Discord bot state (never the token), store + topic names |
+| GET | `/streamers/config` | group, Discord bot state (never the token), store + topic names. Lists every Discord server the bot joined (`discord.guilds`). Streamer checks search all of them and keep the server where the member was found. |
 | GET | `/universes/{u}/streamers` | registered streamers (local `data/streamers.json`) |
 | POST | `/universes/{u}/streamers/check` | body `{roblox, tiktok, discord, tiktokManual}`: validate only, nothing saved |
 | POST | `/universes/{u}/streamers` | **confirm**. Re-checks everything, then writes the role to the game + saves metadata |

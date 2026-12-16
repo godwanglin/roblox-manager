@@ -94,6 +94,7 @@ type DiscordCheck struct {
 	User     *discord.User `json:"user,omitempty"`
 	Avatar   string        `json:"avatar,omitempty"`
 	JoinedAt *time.Time    `json:"joinedAt,omitempty"`
+	GuildID  string        `json:"guildId,omitempty"`
 	Error    string        `json:"error,omitempty"`
 }
 
@@ -206,7 +207,7 @@ func (s *Service) checkDiscord(ctx context.Context, raw, guild string) DiscordCh
 	if guild != "" {
 		m, err = s.Bot.GuildMember(ctx, guild, q)
 	} else {
-		m, err = s.Bot.FindMember(ctx, q)
+		m, guild, err = s.findMember(ctx, q, "")
 	}
 	if err != nil {
 		d.Status, d.Error = DiscordError, err.Error()
@@ -227,8 +228,42 @@ func (s *Service) checkDiscord(ctx context.Context, raw, guild string) DiscordCh
 		d.Status, d.Error = DiscordError, "Itu akun bot"
 		return d
 	}
-	d.OK, d.Status, d.User, d.Avatar, d.JoinedAt = true, DiscordOK, &m.User, discord.AvatarURL(m.User), m.JoinedAt
+	d.OK, d.Status, d.User, d.Avatar, d.JoinedAt, d.GuildID = true, DiscordOK, &m.User, discord.AvatarURL(m.User), m.JoinedAt, guild
 	return d
+}
+
+// findMember looks in every server the bot has joined, the preferred one first. It returns
+// "not found" only when every server answered, so an unreachable server is an error.
+func (s *Service) findMember(ctx context.Context, query, prefer string) (*discord.Member, string, error) {
+	dir, problem := s.Bot.Guilds(ctx, false)
+	if problem != nil {
+		return nil, "", errors.New(problem.Message)
+	}
+	ids := make([]string, 0, len(dir.Guilds))
+	for _, g := range dir.Guilds {
+		if g.ID == prefer {
+			ids = append([]string{g.ID}, ids...)
+		} else {
+			ids = append(ids, g.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, "", errors.New("bot belum bergabung ke server Discord mana pun")
+	}
+	var first error
+	for _, id := range ids {
+		m, err := s.Bot.FindMemberIn(ctx, id, query)
+		if err != nil {
+			if first == nil {
+				first = err
+			}
+			continue
+		}
+		if m != nil {
+			return m, id, nil
+		}
+	}
+	return nil, "", first
 }
 
 // ---------------------------------------------------------------- game data store
@@ -327,7 +362,11 @@ func (s *Service) Register(ctx context.Context, u string, in Input, remote strin
 		r.Group = GroupState{Member: chk.Group.Member, Role: chk.Group.Role, Rank: chk.Group.Rank, CheckedAt: now}
 		r.TikTok = TikTokState{Username: chk.TikTok.Username, Status: chk.TikTok.Status, Nickname: chk.TikTok.Nickname, CheckedAt: now}
 		du := chk.Discord.User
-		r.Discord = DiscordState{GuildID: in.GuildID, ID: du.ID, Username: du.Username, GlobalName: du.GlobalName, Avatar: chk.Discord.Avatar,
+		guild := in.GuildID
+		if guild == "" {
+			guild = chk.Discord.GuildID
+		}
+		r.Discord = DiscordState{GuildID: guild, ID: du.ID, Username: du.Username, GlobalName: du.GlobalName, Avatar: chk.Discord.Avatar,
 			InServer: true, JoinedAt: chk.Discord.JoinedAt, CheckedAt: now}
 		r.Note = strings.TrimSpace(in.Note)
 		r.Game = gs
@@ -412,17 +451,13 @@ func (s *Service) refresh(ctx context.Context, u string, rec Record, withTikTok,
 		gErr = shortErr(err)
 	}
 	var mem *discord.Member
-	dErr, dChecked := "", false
+	dErr, dChecked, dGuild := "", false, ""
 	if s.Bot.Configured() && rec.Discord.ID != "" {
-		guild := rec.Discord.GuildID
-		if guild == "" {
-			guild = s.Bot.GuildID()
-		}
-		m, err := s.Bot.GuildMember(ctx, guild, rec.Discord.ID)
+		m, guild, err := s.findMember(ctx, rec.Discord.ID, rec.Discord.GuildID)
 		if err != nil {
 			dErr = shortErr(err)
 		} else {
-			mem, dChecked = m, true
+			mem, dChecked, dGuild = m, true, guild
 		}
 	}
 	var tt *TikTokResult
@@ -463,6 +498,7 @@ func (s *Service) refresh(ctx context.Context, u string, rec Record, withTikTok,
 			}
 			r.Discord.InServer = in
 			if mem != nil {
+				r.Discord.GuildID = dGuild
 				r.Discord.Username, r.Discord.GlobalName, r.Discord.JoinedAt = mem.User.Username, mem.User.GlobalName, mem.JoinedAt
 				r.Discord.Avatar = discord.AvatarURL(mem.User)
 			}

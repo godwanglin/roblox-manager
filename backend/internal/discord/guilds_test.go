@@ -103,3 +103,27 @@ func TestLeaveGuild(t *testing.T) {
 		t.Fatalf("calls=%d err=%v", calls, err)
 	}
 }
+
+func TestGuildMemberMissingServer(t *testing.T) {
+	b := New(t.Name(), "")
+	for _, tc := range []struct {
+		body    string
+		missing bool
+	}{
+		{`{"code":10007,"message":"Unknown Member"}`, true},
+		{`{"code":10013,"message":"Unknown User"}`, true},
+		{`{"code":10004,"message":"Unknown Guild"}`, false},
+		{`not json`, false},
+	} {
+		b.http.Transport = directoryTransport(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Path != "/api/v10/guilds/123456789012345678/members/223456789012345678" {
+				t.Fatal("wrong member lookup")
+			}
+			return &http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+		})
+		m, err := b.FindMemberIn(t.Context(), "123456789012345678", "223456789012345678")
+		if m != nil || (err == nil) != tc.missing {
+			t.Fatalf("%s: member=%v err=%v", tc.body, m, err)
+		}
+	}
+}

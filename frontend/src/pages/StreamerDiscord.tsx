@@ -68,7 +68,7 @@ export function SetupCard({ cfg, error, onChange }: { cfg: StreamerConfig | null
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[13px] text-fg-muted">
         <span className="inline-flex items-center gap-1.5"><Users className="size-4 text-fg-subtle" {...ICON} />Komunitas: <span className="text-fg">{cfg.groupName ?? `Grup ${cfg.groupId}`}</span></span>
         <span className="inline-flex items-center gap-1.5">
-          <MessageCircle className="size-4 text-fg-subtle" {...ICON} />Discord: <span className="text-fg">{d.configured ? d.guildName ?? d.guildId : "belum diatur"}</span>
+          <MessageCircle className="size-4 text-fg-subtle" {...ICON} />Discord: <span className="text-fg">{!d.configured ? "belum diatur" : d.guilds ? `${d.guilds.length} server` : "-"}</span>
           {bot && <Pill tone={bot.connected ? "success" : "danger"}>{bot.connected ? `${bot.botName ?? "Bot"} online` : "Offline"}</Pill>}
         </span>
         {bot?.claimChannel && <span className="inline-flex items-center gap-1.5"><Inbox className="size-4 text-fg-subtle" {...ICON} />#{bot.claimChannel}</span>}

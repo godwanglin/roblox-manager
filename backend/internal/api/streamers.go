@@ -48,11 +48,16 @@ func (s *Server) streamerConfig(w http.ResponseWriter, r *http.Request) {
 		out["groupName"] = name
 	}
 	d := map[string]any{"configured": svc.Bot.Configured(), "guildId": svc.Bot.GuildID()}
+	// Streamers can come from any server the bot joined, so list them all.
 	if svc.Bot.Configured() {
-		if name, err := svc.Bot.GuildName(ctx); err == nil {
-			d["guildName"] = name
+		if dir, problem := svc.Bot.Guilds(ctx, false); problem == nil {
+			guilds := make([]map[string]string, 0, len(dir.Guilds))
+			for _, g := range dir.Guilds {
+				guilds = append(guilds, map[string]string{"id": g.ID, "name": g.Name})
+			}
+			d["guilds"] = guilds
 		} else {
-			d["error"] = err.Error()
+			d["error"] = problem.Message
 		}
 	}
 	if svc.BotStatus != nil {

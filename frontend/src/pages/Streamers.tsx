@@ -381,7 +381,7 @@ function RegisterModal({ open, onClose, cfg, universe, onDone, initial }: {
               )}
               <CheckRow ok={check.tiktok.ok} warn={check.tiktok.status === "unknown"} icon={Music2} title="TikTok"
                 text={check.tiktok.status === "ok" ? `@${check.tiktok.username}${check.tiktok.nickname ? ` · ${check.tiktok.nickname}` : ""}` : check.tiktok.message} />
-              <CheckRow ok={check.discord.ok} icon={MessageCircle} title={`Discord ${cfg?.discord.guildName ?? ""}`.trim()}
+              <CheckRow ok={check.discord.ok} icon={MessageCircle} title={`Discord ${cfg?.discord.guilds?.find(g => g.id === check.discord.guildId)?.name ?? ""}`.trim()}
                 text={check.discord.ok ? `@${check.discord.user?.username}${check.discord.joinedAt ? ` · join ${dateTime(check.discord.joinedAt)}` : ""}` : check.discord.error}
                 img={check.discord.avatar} />
               {check.existing && (

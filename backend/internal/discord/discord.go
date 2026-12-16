@@ -184,7 +184,7 @@ func (b *Bot) GuildMember(ctx context.Context, guild, id string) (*Member, error
 	}
 	var m Member
 	err := b.get(ctx, "/guilds/"+url.PathEscape(guild)+"/members/"+url.PathEscape(id), nil, &m)
-	if isStatus(err, http.StatusNotFound) {
+	if notMember(err) {
 		return nil, nil
 	}
 	if err != nil {
@@ -206,20 +206,41 @@ func (b *Bot) UserByID(ctx context.Context, id string) (*User, error) {
 	return &u, nil
 }
 
+// notMember is true only for Discord's Unknown Member/User errors. A server the bot
+// cannot reach also answers 404, and that must not look like a member who left.
+func notMember(err error) bool {
+	var ae *apiError
+	if !errors.As(err, &ae) || ae.Status != http.StatusNotFound {
+		return false
+	}
+	var body struct {
+		Code int `json:"code"`
+	}
+	return json.Unmarshal([]byte(ae.Body), &body) == nil && (body.Code == 10007 || body.Code == 10013)
+}
+
 // FindMember looks a username (or user ID) up among the server's members.
 // Discord can't look a username up outside a server, so "not found" means
 // "not in our server (or the name is wrong)".
 func (b *Bot) FindMember(ctx context.Context, query string) (*Member, error) {
+	return b.FindMemberIn(ctx, b.guild, query)
+}
+
+// FindMemberIn is FindMember for one server.
+func (b *Bot) FindMemberIn(ctx context.Context, guild, query string) (*Member, error) {
 	query = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(query), "@"))
 	if query == "" {
 		return nil, errors.New("username Discord kosong")
 	}
 	if isSnowflake(query) {
-		return b.MemberByID(ctx, query)
+		return b.GuildMember(ctx, guild, query)
+	}
+	if !isSnowflake(guild) {
+		return nil, errors.New("ID server tidak valid")
 	}
 	var list []Member
 	q := url.Values{"query": {query}, "limit": {"25"}}
-	if err := b.get(ctx, "/guilds/"+url.PathEscape(b.guild)+"/members/search", q, &list); err != nil {
+	if err := b.get(ctx, "/guilds/"+url.PathEscape(guild)+"/members/search", q, &list); err != nil {
 		return nil, explain(err)
 	}
 	want := strings.ToLower(query)
