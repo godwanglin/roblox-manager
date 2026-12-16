@@ -19,13 +19,13 @@ func TestDiscordChannelChanges(t *testing.T) {
 	const guild = "100000000000000001"
 	const channel = "200000000000000001"
 	const category = "300000000000000001"
-	cfg := &config.Config{Token: t.Name(), DataDir: t.TempDir(), DiscordGuildID: guild}
+	cfg := &config.Config{Token: t.Name(), DataDir: t.TempDir()}
 	al, err := audit.New(cfg.DataDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := New(cfg, nil, nil, nil, al, log.New(io.Discard, "", 0))
-	s.SetStreamers(&streamers.Service{Bot: discord.New(t.Name(), guild)})
+	s.SetStreamers(&streamers.Service{Bot: discord.New(t.Name())})
 	h := s.DiscordPreview()
 	old := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = old })

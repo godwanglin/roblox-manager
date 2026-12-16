@@ -44,7 +44,7 @@ func testBot(t *testing.T) (*Bot, *[]string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := &Bot{cfg: &config.Config{}, guild: primary, s: s, statePath: filepath.Join(dir, "discord_state.json"), svc: &streamers.Service{Settings: settings, Store: store}, logger: log.New(io.Discard, "", 0)}
+	b := &Bot{cfg: &config.Config{}, s: s, statePath: filepath.Join(dir, "discord_state.json"), svc: &streamers.Service{Settings: settings, Store: store}, logger: log.New(io.Discard, "", 0)}
 	if err := b.loadState(); err != nil {
 		t.Fatal(err)
 	}
@@ -81,9 +81,9 @@ func testBot(t *testing.T) (*Bot, *[]string) {
 	return b, &writes
 }
 
-func TestLegacyStateAndIndependentLinks(t *testing.T) {
+func TestSavedStateAndIndependentLinks(t *testing.T) {
 	b, writes := testBot(t)
-	legacy := state{ClaimChannelID: first, ClaimMessageID: "400000000000000001", LiveChannelID: second}
+	legacy := state{Guilds: map[string]Apps{primary: {Claim: Link{first, true}, MessageID: "400000000000000001", Live: Link{second, true}}}}
 	raw, _ := json.Marshal(legacy)
 	if err := os.WriteFile(b.statePath, raw, 0600); err != nil {
 		t.Fatal(err)
@@ -135,7 +135,7 @@ func TestLegacyStateAndIndependentLinks(t *testing.T) {
 	}
 	dir := filepath.Dir(b.statePath)
 	for _, g := range []string{primary, other} {
-		saved, err := ReadApps(dir, primary, g)
+		saved, err := ReadApps(dir, g)
 		if err != nil || saved != b.Apps(g) {
 			t.Fatal("lost links on restart")
 		}

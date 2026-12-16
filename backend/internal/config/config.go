@@ -52,7 +52,6 @@ type Config struct {
 	DiscordLive      string        // DISCORD_LIVE_CHANNEL: "is live on TikTok" announcements (@everyone)
 	LiveInterval     time.Duration // LIVE_CHECK_INTERVAL: how often TikTok LIVE is checked
 	DiscordToken     string        // DISCORD_BOT_TOKEN (never logged, never sent to the browser)
-	DiscordGuildID   string        // DISCORD_GUILD_ID: server the streamer must have joined
 	TrackInterval    time.Duration // STREAMER_TRACK_INTERVAL: how often Discord + community membership are re-checked
 
 	// Upload Music: links -> yt-dlp -> ffmpeg -> Roblox audio asset of the community group
@@ -118,7 +117,6 @@ func Load() (*Config, error) {
 		DiscordLive:      get("DISCORD_LIVE_CHANNEL", "streamer-live"),
 		LiveInterval:     90 * time.Second,
 		DiscordToken:     get("DISCORD_BOT_TOKEN", ""),
-		DiscordGuildID:   get("DISCORD_GUILD_ID", ""),
 		TrackInterval:    10 * time.Minute,
 		MusicDir:         get("MUSIC_DIR", ""),
 		MusicGroupID:     get("MUSIC_GROUP_ID", ""),

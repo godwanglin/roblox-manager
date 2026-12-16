@@ -15,7 +15,7 @@ type directoryTransport func(*http.Request) (*http.Response, error)
 func (f directoryTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestMembersEnabled(t *testing.T) {
-	b := New(t.Name(), "")
+	b := New(t.Name())
 	for _, tc := range []struct {
 		flags int
 		want  bool
@@ -35,7 +35,7 @@ func TestMembersEnabled(t *testing.T) {
 }
 
 func TestGuildDirectoryRefresh(t *testing.T) {
-	b := New(t.Name(), "")
+	b := New(t.Name())
 	pages := 0
 	joined := false
 	b.http.Transport = directoryTransport(func(r *http.Request) (*http.Response, error) {
@@ -87,7 +87,7 @@ func TestGuildDirectoryRefresh(t *testing.T) {
 }
 
 func TestLeaveGuild(t *testing.T) {
-	b := New(t.Name(), "")
+	b := New(t.Name())
 	calls := 0
 	b.http.Transport = directoryTransport(func(r *http.Request) (*http.Response, error) {
 		calls++
@@ -105,7 +105,7 @@ func TestLeaveGuild(t *testing.T) {
 }
 
 func TestGuildMemberMissingServer(t *testing.T) {
-	b := New(t.Name(), "")
+	b := New(t.Name())
 	for _, tc := range []struct {
 		body    string
 		missing bool

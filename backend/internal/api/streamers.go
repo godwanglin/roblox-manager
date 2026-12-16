@@ -47,7 +47,7 @@ func (s *Server) streamerConfig(w http.ResponseWriter, r *http.Request) {
 	if name, err := s.web.GroupName(ctx, s.cfg.StreamerGroupID); err == nil {
 		out["groupName"] = name
 	}
-	d := map[string]any{"configured": svc.Bot.Configured(), "guildId": svc.Bot.GuildID()}
+	d := map[string]any{"configured": svc.Bot.Configured()}
 	// Streamers can come from any server the bot joined, so list them all.
 	if svc.Bot.Configured() {
 		if dir, problem := svc.Bot.Guilds(ctx, false); problem == nil {

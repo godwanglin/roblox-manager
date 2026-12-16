@@ -13,7 +13,7 @@ import { TicketPage } from "./TicketPage";
 import { useAsync, useInterval, useLocalState } from "../lib/hooks";
 
 type Guild = { id: string; name: string; icon: string; canManage: boolean };
-type Directory = { guilds: Guild[]; defaultId: string; inviteUrl: string; localApps?: boolean };
+type Directory = { guilds: Guild[]; inviteUrl: string; localApps?: boolean };
 const path = "/discord/channels";
 const kinds = [
   { type: 0, label: "Teks", icon: Hash },
@@ -41,7 +41,7 @@ export function Discord({ apps, ticket }: { apps: boolean; ticket: boolean }) {
     };
   }, [reload]);
   const guilds = data?.guilds ?? [];
-  const selected = guilds.find(g => g.id === (saved || data?.defaultId)) ?? (!saved ? guilds[0] : undefined);
+  const selected = guilds.find(g => g.id === saved) ?? (!saved ? guilds[0] : undefined);
   useEffect(() => {
     if (selected && !saved) save(selected.id);
   }, [selected, saved, save]);
@@ -50,7 +50,7 @@ export function Discord({ apps, ticket }: { apps: boolean; ticket: boolean }) {
   async function leave(guild: Guild) {
     if (!await confirm({
       title: "Keluarkan Eclipse Warden?", confirmLabel: "Keluarkan bot", danger: true, typeToConfirm: guild.name,
-      body: <p>Eclipse Warden keluar dari {guild.name}. Fitur bot di server ini berhenti sampai bot diundang lagi.{guild.id === data?.defaultId ? " Ini server utama dashboard." : ""}</p>,
+      body: <p>Eclipse Warden keluar dari {guild.name}. Fitur bot di server ini berhenti sampai bot diundang lagi.</p>,
     })) return;
     setBusy(true);
     try {

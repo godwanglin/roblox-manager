@@ -21,17 +21,15 @@ import (
 
 const api = "https://discord.com/api/v10"
 
-var ErrNotConfigured = errors.New("bot Discord belum diatur (DISCORD_BOT_TOKEN / DISCORD_GUILD_ID di .env)")
+var ErrNotConfigured = errors.New("bot Discord belum diatur (DISCORD_BOT_TOKEN di .env)")
 
 type Bot struct {
-	directoryMu  sync.Mutex
-	directory    GuildDirectory
-	directoryAt  time.Time
-	token, guild string
-	http         *http.Client
-	mu           sync.Mutex // one request at a time keeps us far below Discord's rate limits
-	guildName    string
-	guildAt      time.Time
+	directoryMu sync.Mutex
+	directory   GuildDirectory
+	directoryAt time.Time
+	token       string
+	http        *http.Client
+	mu          sync.Mutex // one request at a time keeps us far below Discord's rate limits
 }
 
 type User struct {
@@ -48,11 +46,11 @@ type Member struct {
 	JoinedAt *time.Time `json:"joined_at,omitempty"`
 }
 
-func New(token, guild string) *Bot {
-	return &Bot{token: strings.TrimSpace(token), guild: strings.TrimSpace(guild), http: &http.Client{Timeout: 15 * time.Second}}
+func New(token string) *Bot {
+	return &Bot{token: strings.TrimSpace(token), http: &http.Client{Timeout: 15 * time.Second}}
 }
 
-func (b *Bot) Configured() bool { return b != nil && b.token != "" && b.guild != "" }
+func (b *Bot) Configured() bool { return b != nil && b.token != "" }
 
 func (b *Bot) HasToken() bool { return b != nil && b.token != "" }
 
@@ -65,8 +63,6 @@ func (b *Bot) MembersEnabled(ctx context.Context) (bool, error) {
 	const members = 1<<14 | 1<<15
 	return app.Flags&members != 0, err
 }
-
-func (b *Bot) GuildID() string { return b.guild }
 
 // AvatarURL returns the user's avatar (or "" for the default one).
 func AvatarURL(u User) string {
@@ -152,32 +148,7 @@ func (b *Bot) request(ctx context.Context, method, path string, q url.Values, pa
 	return errors.New("discord: rate limited, coba lagi")
 }
 
-// GuildName is cached for 10 minutes; it also proves the token + server ID work.
-func (b *Bot) GuildName(ctx context.Context) (string, error) {
-	b.mu.Lock()
-	if b.guildName != "" && time.Since(b.guildAt) < 10*time.Minute {
-		n := b.guildName
-		b.mu.Unlock()
-		return n, nil
-	}
-	b.mu.Unlock()
-	var g struct {
-		Name string `json:"name"`
-	}
-	if err := b.get(ctx, "/guilds/"+url.PathEscape(b.guild), nil, &g); err != nil {
-		return "", explain(err)
-	}
-	b.mu.Lock()
-	b.guildName, b.guildAt = g.Name, time.Now()
-	b.mu.Unlock()
-	return g.Name, nil
-}
-
-// MemberByID returns the member, or (nil, nil) when the user is not in the server.
-func (b *Bot) MemberByID(ctx context.Context, id string) (*Member, error) {
-	return b.GuildMember(ctx, b.guild, id)
-}
-
+// GuildMember returns nil when the user is not in the server.
 func (b *Bot) GuildMember(ctx context.Context, guild, id string) (*Member, error) {
 	if !isSnowflake(guild) || !isSnowflake(id) {
 		return nil, errors.New("ID Discord tidak valid")
@@ -222,11 +193,6 @@ func notMember(err error) bool {
 // FindMember looks a username (or user ID) up among the server's members.
 // Discord can't look a username up outside a server, so "not found" means
 // "not in our server (or the name is wrong)".
-func (b *Bot) FindMember(ctx context.Context, query string) (*Member, error) {
-	return b.FindMemberIn(ctx, b.guild, query)
-}
-
-// FindMemberIn is FindMember for one server.
 func (b *Bot) FindMemberIn(ctx context.Context, guild, query string) (*Member, error) {
 	query = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(query), "@"))
 	if query == "" {
@@ -280,7 +246,7 @@ func explain(err error) error {
 	case http.StatusForbidden:
 		return errors.New("bot belum ada di server atau tidak punya akses (403); undang bot ke server + nyalakan Server Members Intent")
 	case http.StatusNotFound:
-		return errors.New("server Discord tidak ditemukan; cek DISCORD_GUILD_ID")
+		return errors.New("server Discord tidak ditemukan atau bot sudah keluar dari server")
 	}
 	return err
 }

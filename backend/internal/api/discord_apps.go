@@ -75,7 +75,7 @@ func (s *Server) handleDiscordApps(w http.ResponseWriter, r *http.Request, local
 			online = s.warden.OnlineFor(guild)
 		} else {
 			var err error
-			apps, err = warden.ReadApps(s.cfg.DataDir, s.cfg.DiscordGuildID, guild)
+			apps, err = warden.ReadApps(s.cfg.DataDir, guild)
 			if err != nil {
 				writeErr(w, 500, "Koneksi aplikasi tidak terbaca.")
 				return

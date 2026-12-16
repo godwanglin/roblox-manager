@@ -51,7 +51,7 @@ func TestGreetingLinks(t *testing.T) {
 	if _, err := b.Change(ctx, primary, "goodbye", Link{second, true}, 1); err != nil {
 		t.Fatal(err)
 	}
-	saved, err := ReadApps(filepath.Dir(b.statePath), primary, primary)
+	saved, err := ReadApps(filepath.Dir(b.statePath), primary)
 	if err != nil || saved.Welcome.active() != first || saved.Goodbye.active() != second || len(*writes) != 0 {
 		t.Fatal("invalid saved links or unexpected message")
 	}

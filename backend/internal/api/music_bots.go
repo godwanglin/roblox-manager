@@ -90,7 +90,7 @@ func (s *Server) checkMusicBot(ctx context.Context, store *musicbots.Store, b mu
 		out.State = "missing"
 		return out
 	}
-	id, err := discord.New(token, "").Identity(ctx)
+	id, err := discord.New(token).Identity(ctx)
 	switch {
 	case discord.IsUnauthorized(err) || (err == nil && id.ID != b.UserID):
 		out.State = "invalid"
@@ -278,7 +278,7 @@ func (s *Server) addMusicBot(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
-	id, err := discord.New(token, "").Identity(ctx)
+	id, err := discord.New(token).Identity(ctx)
 	if discord.IsUnauthorized(err) {
 		writeErr(w, 400, "Token ditolak Discord. Salin ulang token dari Developer Portal.")
 		return
@@ -364,7 +364,7 @@ func (s *Server) leaveGuild(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 404, "Bot musik tidak tersedia.")
 			return
 		}
-		bot = discord.New(token, "")
+		bot = discord.New(token)
 		identity, err := bot.Identity(ctx)
 		if err != nil {
 			writeErr(w, 502, "Gagal memeriksa akun bot musik.")

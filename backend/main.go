@@ -84,14 +84,14 @@ func main() {
 	if err != nil {
 		logger.Fatalf("streamer settings: %v", err)
 	}
-	ss := streamers.NewService(st, rq, sset, cfg, oc, web, discord.New(cfg.DiscordToken, cfg.DiscordGuildID), al, logger)
+	ss := streamers.NewService(st, rq, sset, cfg, oc, web, discord.New(cfg.DiscordToken), al, logger)
 	srv.SetStreamers(ss)
 	go ss.Track(ctx)
 	// Eclipse Warden: gateway bot (claim channel form + TikTok live announcements)
 	if bot, err := warden.Start(ctx, cfg, ss, logger); err != nil {
 		logger.Printf("discord bot: %v", err)
 	} else if bot == nil {
-		logger.Printf("discord bot: not configured (DISCORD_BOT_TOKEN / DISCORD_GUILD_ID)")
+		logger.Printf("discord bot: not configured (DISCORD_BOT_TOKEN)")
 	} else {
 		srv.SetWarden(bot)
 		go srv.WatchGate(ctx)

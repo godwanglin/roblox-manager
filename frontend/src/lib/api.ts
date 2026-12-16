@@ -234,7 +234,7 @@ export type StreamerConfig = {
   universe: string;
   liveEvery: string;
   discord: {
-    configured: boolean; guildId: string; guilds?: { id: string; name: string }[]; error?: string;
+    configured: boolean; guilds?: { id: string; name: string }[]; error?: string;
     category: string; claimChannel: string; liveChannel: string;
     bot?: { connected: boolean; botName?: string; claimChannel?: string; liveChannel?: string; setupError?: string; liveError?: string; lastLiveScan?: string };
   };

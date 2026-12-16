@@ -67,7 +67,7 @@ All routes are under `/api` and use JSON. `{u}` is the universe ID. Entry keys a
 | POST | `/discord/music/bots` | **confirm** `{revision,source}`: warden reference or token with a write-only bot token. |
 | PUT / DELETE | `/discord/music/bots/{id}` | **confirm** revision and (PUT only) enabled. |
 | DELETE | `/discord/guilds/{guild}/bots/{bot}` | **confirm** Leave one server as `warden` or a music bot record ID. Keeps bot configuration. |
-| GET | `/discord/guilds` | Bot memberships, guild-level channel permissions, default server and Discord OAuth2 invite URL |
+| GET | `/discord/guilds` | Bot memberships, guild-level channel permissions and Discord OAuth2 invite URL |
 | GET | `/discord/apps?guildId=…` | Channel links, revision, bot and member event status, greeting previews |
 | PUT | `/discord/admin-call` | **confirm**. Send `{guildId,revision,channels,minutes,tickets:{staffId,categoryId,categoryName,moveChannel,limit,archive}}`. Empty category ID creates a private category on first use. Empty channels disconnects. Cooldown is 1–1440 minutes, active limit 1–10 per member. Staff bypass cooldown. New tickets ping the selected staff role only inside the private channel. |
 | GET | `/discord/tickets?guildId=…` | Staff options and ticket history. Use `list=1` for the Ticket sidebar page at `/discord/ticket`, `chat=<channelId>` for the last 100 messages of an active ticket or `transcript=<channelId>` for a closed ticket. Keep the private data directory protected. Transcripts contain message text and attachment links, not copies of files. |
@@ -122,10 +122,10 @@ Both can share a text or announcement channel. The bot needs View Channel, Send 
 Registration additionally requires Read Message History. Live alerts require Mention Everyone and ping @everyone.
 The channel-management invite alone may not grant all these permissions.
 
-Links persist by guild and channel ID in `data/discord_state.json`. Legacy channel and message IDs belong to
-the configured primary guild. The first change saves the multi-guild format. Pausing keeps the destination.
+Links persist by guild and channel ID in `data/discord_state.json`. There is no primary guild: every server
+is configured on its own in Discord Apps. Pausing keeps the destination.
 Unlinking never deletes a channel. Old registration panels are retired when moved or disabled.
-Discord membership checks follow the registration guild. Older records use the primary guild.
+Discord membership checks start with the registration guild, then search every guild the bot joined.
 All linked guilds share the configured streamer universe. Each enabled live destination receives future
 sessions from that registry. Local preview reads local state, which can differ from the VPS.
 
@@ -170,9 +170,9 @@ Use the category menu to add a channel. Production writes require confirmation a
   `{"Op":"Sync","UserId":n}` on `STREAMER_TOPIC`. The game's `ServerStorage.ClimbSystem.Server.StreamerSync` applies it at once
   on the server that has the player, and on every join. The in-game TITLES panel writes the same record (Source "Panel").
 - Requirements to register: Roblox account exists, member of the community (`STREAMER_GROUP_ID`), TikTok account found
-  (oEmbed; private / unclear accounts need the admin's manual tick), member of the Discord server (`DISCORD_GUILD_ID`).
+  (oEmbed; private / unclear accounts need the admin's manual tick), member of any Discord server the bot joined.
 - The Discord bot is REST only and runs inside the backend: invite it, turn on **Server Members Intent**, set
-  `DISCORD_BOT_TOKEN` + `DISCORD_GUILD_ID`. Every `STREAMER_TRACK_INTERVAL` (default 10m) it re-checks community + Discord
+  `DISCORD_BOT_TOKEN`. Every `STREAMER_TRACK_INTERVAL` (default 10m) it re-checks community + Discord
   membership of every streamer and writes leave / rejoin into the streamer's history (TikTok + game record once a day).
 
 ### Upload Music

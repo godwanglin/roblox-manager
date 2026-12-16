@@ -25,7 +25,6 @@ type Guild struct {
 
 type GuildDirectory struct {
 	Guilds    []Guild `json:"guilds"`
-	DefaultID string  `json:"defaultId"`
 	InviteURL string  `json:"inviteUrl"`
 }
 
@@ -46,7 +45,7 @@ func (b *Bot) Guilds(ctx context.Context, fresh bool) (GuildDirectory, *ChannelE
 	if !fresh && time.Since(b.directoryAt) < 8*time.Second {
 		return b.directory, nil
 	}
-	out := GuildDirectory{Guilds: []Guild{}, DefaultID: b.guild, InviteURL: b.directory.InviteURL}
+	out := GuildDirectory{Guilds: []Guild{}, InviteURL: b.directory.InviteURL}
 	if out.InviteURL == "" {
 		out.InviteURL, _ = b.InviteURL(ctx)
 	}

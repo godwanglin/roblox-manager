@@ -1,6 +1,8 @@
 package warden
 
 import (
+	"slices"
+	"strings"
 	"context"
 	"encoding/json"
 	"errors"
@@ -60,8 +62,8 @@ func (b *Bot) snapshot() map[string]Apps {
 }
 
 // ReadApps is also used by the local preview, which never opens a gateway.
-func ReadApps(dir, primary, guild string) (Apps, error) {
-	b := Bot{guild: primary, statePath: filepath.Join(dir, "discord_state.json")}
+func ReadApps(dir, guild string) (Apps, error) {
+	b := Bot{statePath: filepath.Join(dir, "discord_state.json")}
 	if err := b.loadState(); err != nil {
 		return Apps{}, err
 	}
@@ -79,13 +81,6 @@ func (b *Bot) loadState() error {
 	}
 	if b.st.Guilds == nil {
 		b.st.Guilds = make(map[string]Apps)
-		if b.guild != "" && (b.st.ClaimChannelID != "" || b.st.LiveChannelID != "") {
-			b.st.Guilds[b.guild] = Apps{
-				Claim:     Link{b.st.ClaimChannelID, b.st.ClaimChannelID != ""},
-				Live:      Link{b.st.LiveChannelID, b.st.LiveChannelID != ""},
-				MessageID: b.st.ClaimMessageID,
-			}
-		}
 	}
 	return nil
 }
@@ -97,12 +92,6 @@ func (b *Bot) persist(guild string, a Apps, category string) error {
 	next.Guilds = maps.Clone(b.st.Guilds)
 	b.mu.Unlock()
 	next.Guilds[guild] = a
-	if guild == b.guild {
-		if category != "" {
-			next.CategoryID = category
-		}
-		next.ClaimChannelID, next.ClaimMessageID, next.LiveChannelID = a.Claim.active(), a.MessageID, a.Live.active()
-	}
 	raw, err := json.MarshalIndent(next, "", "  ")
 	if err != nil {
 		return err
@@ -202,21 +191,27 @@ func (b *Bot) retire(ctx context.Context, a Apps) error {
 	return err
 }
 
-func (b *Bot) updateNames(guild string, a Apps) {
-	if guild != b.guild {
-		return
-	}
-	name := func(l Link) string {
-		if l.active() == "" {
-			return ""
+// updateNames lists the active registration and live channels of every server.
+func (b *Bot) updateNames(string, Apps) {
+	var claim, live []string
+	for _, a := range b.snapshot() {
+		for _, l := range []struct {
+			link Link
+			out  *[]string
+		}{{a.Claim, &claim}, {a.Live, &live}} {
+			if l.link.active() == "" {
+				continue
+			}
+			name := l.link.ChannelID
+			if ch, err := b.s.State.Channel(name); err == nil {
+				name = ch.Name
+			}
+			*l.out = append(*l.out, name)
 		}
-		if ch, err := b.s.State.Channel(l.ChannelID); err == nil {
-			return ch.Name
-		}
-		return l.ChannelID
 	}
-	claim, live := name(a.Claim), name(a.Live)
-	b.setStatus(func(st *Status) { st.ClaimChannel, st.LiveChannel = claim, live })
+	slices.Sort(claim)
+	slices.Sort(live)
+	b.setStatus(func(st *Status) { st.ClaimChannel, st.LiveChannel = strings.Join(claim, ", #"), strings.Join(live, ", #") })
 }
 
 func (b *Bot) refreshPanels() error {

@@ -53,7 +53,7 @@ export function SetupCard({ cfg, error, onChange }: { cfg: StreamerConfig | null
     <div className="mb-6 space-y-3">
       {!d.configured ? (
         <Alert tone="warning" title="Bot Discord belum diatur">
-          Isi <code>DISCORD_BOT_TOKEN</code> dan <code>DISCORD_GUILD_ID</code> di <code>.env</code>, undang bot ke server, lalu jalankan ulang dashboard.
+          Isi <code>DISCORD_BOT_TOKEN</code> di <code>.env</code>, undang bot ke server, lalu jalankan ulang dashboard.
         </Alert>
       ) : d.error ? (
         <Alert title="Bot Discord bermasalah">{d.error}</Alert>
@@ -62,7 +62,7 @@ export function SetupCard({ cfg, error, onChange }: { cfg: StreamerConfig | null
       ) : bot.setupError ? (
         <Alert title="Panel registrasi bermasalah" action={<div className="flex flex-wrap gap-2">{appsBtn}{fixBtn}</div>}>{bot.setupError} Periksa kanal yang terhubung di Apps.</Alert>
       ) : !bot.claimChannel && !bot.liveChannel ? (
-        <Alert tone="info" title="Kanal server utama belum aktif">Pilih server utama di Discord Apps untuk mengatur Registrasi dan Live TikTok. Koneksi server lain tetap berlaku.</Alert>
+        <Alert tone="info" title="Belum ada kanal streamer aktif">Pilih kanal Registrasi dan Live TikTok untuk setiap server di Discord Apps.</Alert>
       ) : null}
       {bot?.liveError && <Alert tone="warning" title="Cek live TikTok bermasalah">{bot.liveError}</Alert>}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[13px] text-fg-muted">

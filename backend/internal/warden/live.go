@@ -123,19 +123,20 @@ func orDash(s string) string {
 }
 
 func (b *Bot) forGuild(r streamers.Record, guild string) streamers.Record {
-	source := r.Discord.GuildID
-	if source == "" {
-		source = b.guild
-	}
-	if guild != source {
+	if guild != r.Discord.GuildID {
 		r.Discord.ID = ""
 	}
 	return r
 }
 
 func (b *Bot) finishAnnouncements(r streamers.Record, prev streamers.LiveState) {
+	// An old announcement has no server; find it by its live channel.
 	if prev.ChannelID != "" && prev.MessageID != "" {
-		prev.Announcements = append(prev.Announcements, streamers.Announcement{GuildID: b.guild, ChannelID: prev.ChannelID, MessageID: prev.MessageID})
+		for guild, a := range b.snapshot() {
+			if a.Live.ChannelID == prev.ChannelID {
+				prev.Announcements = append(prev.Announcements, streamers.Announcement{GuildID: guild, ChannelID: prev.ChannelID, MessageID: prev.MessageID})
+			}
+		}
 	}
 	for _, target := range prev.Announcements {
 		if !b.handlesGuild(target.GuildID) || b.Apps(target.GuildID).Live.active() != target.ChannelID {

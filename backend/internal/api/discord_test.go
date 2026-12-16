@@ -68,9 +68,9 @@ func TestDiscordChannels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := &config.Config{Token: t.Name(), DataDir: t.TempDir(), DiscordGuildID: guild}
+	cfg := &config.Config{Token: t.Name(), DataDir: t.TempDir()}
 	s := New(cfg, nil, nil, nil, al, log.New(io.Discard, "", 0))
-	s.SetStreamers(&streamers.Service{Bot: discord.New(t.Name(), guild)})
+	s.SetStreamers(&streamers.Service{Bot: discord.New(t.Name())})
 	handler := s.Handler()
 	original := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = original })
@@ -118,7 +118,7 @@ func TestDiscordChannels(t *testing.T) {
 	})
 	call := func(method, body string, auth, confirm bool, want int) string {
 		t.Helper()
-		req := httptest.NewRequest(method, "/api/discord/channels", strings.NewReader(body))
+		req := httptest.NewRequest(method, "/api/discord/channels?guildId=100000000000000001", strings.NewReader(body))
 		if auth {
 			req.Header.Set("Authorization", "Bearer "+cfg.Token)
 		}
@@ -163,7 +163,7 @@ func TestDiscordChannels(t *testing.T) {
 		"/api/discord/apps?guildId=100000000000000005":     `"online":false`,
 		"/api/discord/guilds":                              "client_id=100000000000000009",
 		"/api/discord/channels?guildId=100000000000000005": "Lain",
-		"/api/discord/channels":                            "HIHU Lokal",
+		"/api/discord/channels?guildId=100000000000000001": "HIHU Lokal",
 	} {
 		req := httptest.NewRequest("GET", path, nil)
 		req.Header.Set("Authorization", "Bearer "+cfg.Token)
@@ -173,12 +173,19 @@ func TestDiscordChannels(t *testing.T) {
 			t.Fatalf("unexpected response for %s", path)
 		}
 	}
+	req := httptest.NewRequest("GET", "/api/discord/channels", nil)
+	req.Header.Set("Authorization", "Bearer "+cfg.Token)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	if w.Code != 400 {
+		t.Fatalf("missing server returned %d", w.Code)
+	}
 }
 
 func TestAppWriteGuards(t *testing.T) {
 	cfg := &config.Config{Token: t.Name()}
 	s := New(cfg, nil, nil, nil, nil, log.New(io.Discard, "", 0))
-	s.SetStreamers(&streamers.Service{Bot: discord.New(t.Name(), "100000000000000001")})
+	s.SetStreamers(&streamers.Service{Bot: discord.New(t.Name())})
 	h := s.Handler()
 	valid := `{"guildId":"100000000000000001","channelId":"200000000000000001","enabled":true,"revision":0}`
 	for _, tc := range []struct {

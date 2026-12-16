@@ -67,7 +67,6 @@ type Bot struct {
 	svc         *streamers.Service
 	logger      *log.Logger
 	s           *discordgo.Session
-	guild       string
 	localGuild  string // Non-empty only for the explicitly scoped local gateway.
 	closed      chan struct{}
 
@@ -88,7 +87,7 @@ func newBot(cfg *config.Config, svc *streamers.Service, logger *log.Logger) (*Bo
 		return nil, err
 	}
 	s.Identify.Intents = discordgo.IntentsGuilds | discordgo.IntentsGuildMembers | discordgo.IntentsGuildMessages | discordgo.IntentsGuildMessageReactions
-	b := &Bot{cfg: cfg, svc: svc, logger: logger, s: s, guild: cfg.DiscordGuildID, statePath: filepath.Join(cfg.DataDir, "discord_state.json")}
+	b := &Bot{cfg: cfg, svc: svc, logger: logger, s: s, statePath: filepath.Join(cfg.DataDir, "discord_state.json")}
 	if err := b.loadState(); err != nil {
 		return nil, err
 	}
@@ -111,7 +110,7 @@ func NewREST(ctx context.Context, cfg *config.Config, svc *streamers.Service, lo
 
 // Start connects the bot. Returns nil (and no error) when the bot isn't configured.
 func Start(ctx context.Context, cfg *config.Config, svc *streamers.Service, logger *log.Logger) (*Bot, error) {
-	if cfg.DiscordToken == "" || cfg.DiscordGuildID == "" {
+	if cfg.DiscordToken == "" {
 		return nil, nil
 	}
 	b, err := newBot(cfg, svc, logger)
@@ -123,8 +122,8 @@ func Start(ctx context.Context, cfg *config.Config, svc *streamers.Service, logg
 
 // StartLocal handles events for one test guild. Never bootstrap the primary guild.
 func StartLocal(ctx context.Context, cfg *config.Config, svc *streamers.Service, logger *log.Logger, guild string) (*Bot, error) {
-	if guild == "" || guild == cfg.DiscordGuildID || svc == nil || svc.Bot == nil || svc.Store == nil || svc.Requests == nil {
-		return nil, errors.New("pilih server uji terpisah dari server utama")
+	if guild == "" || svc == nil || svc.Bot == nil || svc.Store == nil || svc.Requests == nil {
+		return nil, errors.New("pilih server uji")
 	}
 	check, stop := context.WithTimeout(ctx, 15*time.Second)
 	defer stop()
@@ -443,11 +442,7 @@ func (b *Bot) onMemberRemove(_ *discordgo.Session, m *discordgo.GuildMemberRemov
 	}
 	u := b.svc.Universe()
 	for _, r := range b.svc.Store.List(u) {
-		guild := r.Discord.GuildID
-		if guild == "" {
-			guild = b.guild
-		}
-		if guild == m.GuildID && r.Discord.ID == m.User.ID {
+		if r.Discord.GuildID == m.GuildID && r.Discord.ID == m.User.ID {
 			go func(id int64) {
 				ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 				defer cancel()

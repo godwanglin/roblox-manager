@@ -22,7 +22,7 @@ func TestBoostNotifications(t *testing.T) {
 	if _, err := b.Change(ctx, primary, "boosters", Link{first, true}, 0); err != nil || len(*writes) != 0 {
 		t.Fatal("link should not send a message")
 	}
-	saved, err := ReadApps(filepath.Dir(b.statePath), primary, primary)
+	saved, err := ReadApps(filepath.Dir(b.statePath), primary)
 	if err != nil || saved.Boosters.active() != first {
 		t.Fatal("missing link")
 	}

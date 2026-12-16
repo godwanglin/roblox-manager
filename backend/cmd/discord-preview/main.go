@@ -46,7 +46,7 @@ func run(guild string) {
 	if err != nil {
 		log.Fatal("Pengaturan streamer tidak tersedia.")
 	}
-	client := discord.New(cfg.DiscordToken, cfg.DiscordGuildID)
+	client := discord.New(cfg.DiscordToken)
 	server := &http.Server{
 		Addr:              "127.0.0.1:5189",
 		ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 40 * time.Second, IdleTimeout: time.Minute,

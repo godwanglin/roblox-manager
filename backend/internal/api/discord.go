@@ -124,7 +124,7 @@ func (s *Server) changeDiscordChannel(w http.ResponseWriter, r *http.Request) {
 			apps = s.warden.Apps(input.Guild)
 		} else {
 			var err error
-			apps, err = warden.ReadApps(s.cfg.DataDir, s.cfg.DiscordGuildID, input.Guild)
+			apps, err = warden.ReadApps(s.cfg.DataDir, input.Guild)
 			if err != nil {
 				writeErr(w, 503, "Koneksi Apps tidak bisa diperiksa.")
 				return
@@ -199,11 +199,7 @@ func (s *Server) discordChannels(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	if r.Method != http.MethodPost {
-		id := q(r, "guildId")
-		if id == "" {
-			id = bot.GuildID()
-		}
-		guild, problem := bot.LookupGuild(ctx, id, false)
+		guild, problem := bot.LookupGuild(ctx, q(r, "guildId"), false)
 		if problem != nil {
 			writeErr(w, problem.Status, problem.Message)
 			return
