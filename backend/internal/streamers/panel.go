@@ -20,7 +20,7 @@ const (
 )
 
 type panelGrant struct {
-	Guild   string `json:"-"`
+	Guild   string `json:"guild"`
 	Seconds int    `json:"seconds,omitempty"`
 	Discord string `json:"discord"`
 	Roblox  int64  `json:"roblox"`

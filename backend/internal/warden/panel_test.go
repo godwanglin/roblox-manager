@@ -159,13 +159,14 @@ func TestPanelPrivateLogin(t *testing.T) {
 			return r, nil
 		}
 		var input struct {
+			Guild   string
 			Discord string
 			Roblox  int64
 			Claim   string
 			Seconds int
 		}
 		if r.URL.String() != "http://127.0.0.1:18787/api/warden/ticket" || r.Header.Get("X-Confirm") != "yes" || r.Header.Get("Authorization") != "Bearer "+cfg.PanelSecret ||
-			json.NewDecoder(r.Body).Decode(&input) != nil || input.Discord != first || input.Roblox != 55 || input.Claim != req.ID || input.Seconds != 90 {
+			json.NewDecoder(r.Body).Decode(&input) != nil || input.Guild != primary || input.Discord != first || input.Roblox != 55 || input.Claim != req.ID || input.Seconds != 90 {
 			t.Fatal("invalid panel request")
 		}
 		return resp(`{"ticket":"` + strings.Repeat("b", 64) + `"}`), nil
