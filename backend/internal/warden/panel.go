@@ -41,31 +41,41 @@ func panelClaimHint(channel string) string {
 }
 
 func (b *Bot) panelInteraction(i *d.InteractionCreate, p PanelConfig) bool {
-	if !b.handlesGuild(i.GuildID) || p.active() == "" {
+	if !b.handlesGuild(i.GuildID) {
 		return false
 	}
 	switch i.Type {
 	case d.InteractionApplicationCommand:
-		if !p.Command || p.CommandID == "" || i.ApplicationCommandData().ID != p.CommandID || i.ApplicationCommandData().Name != "panel" {
+		if i.ApplicationCommandData().Name != "panel" {
 			return false
 		}
+		if p.active() == "" || !p.Command || p.CommandID == "" || i.ApplicationCommandData().ID != p.CommandID {
+			return b.unavailable(i, "panel_command", p.active())
+		}
 	case d.InteractionMessageComponent:
-		if i.ChannelID != p.ChannelID || i.Message == nil || p.MessageID == "" || i.Message.ID != p.MessageID || i.MessageComponentData().CustomID != panelButton {
+		if i.MessageComponentData().CustomID != panelButton {
 			return false
+		}
+		if p.active() == "" || i.ChannelID != p.ChannelID || i.Message == nil || p.MessageID == "" || i.Message.ID != p.MessageID {
+			return b.unavailable(i, "panel_card", p.active())
 		}
 	default:
 		return false
 	}
-	if err := b.s.InteractionRespond(i.Interaction, &d.InteractionResponse{
+	if !b.acknowledge(i, "panel", &d.InteractionResponse{
 		Type: d.InteractionResponseDeferredChannelMessageWithSource,
 		Data: &d.InteractionResponseData{Flags: d.MessageFlagsEphemeral},
-	}); err != nil {
+	}) {
 		return true
 	}
-	content := "Akses panel belum tersedia. " + panelClaimHint(b.Apps(i.GuildID).Claim.active())
+	content := ""
+	user := ""
+	if i.Member != nil && i.Member.User != nil && !i.Member.Pending && !i.Member.User.Bot {
+		user = i.Member.User.ID
+	}
 	components := []d.MessageComponent{}
-	if i.Member != nil &&
-		i.Member.User != nil && !i.Member.User.Bot && !i.Member.Pending && ((p.AdminOnly && i.Member.Permissions&d.PermissionAdministrator != 0) || (!p.AdminOnly && p.RoleID != "" && slices.Contains(i.Member.Roles, p.RoleID))) {
+	allowed := user != "" && ((p.AdminOnly && i.Member.Permissions&d.PermissionAdministrator != 0) || (!p.AdminOnly && p.RoleID != "" && slices.Contains(i.Member.Roles, p.RoleID)))
+	if allowed {
 		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		defer cancel()
 		if url, err := b.svc.PanelLogin(ctx, i.GuildID, i.Member.User.ID, p.Seconds); err == nil {
@@ -77,6 +87,10 @@ func (b *Bot) panelInteraction(i *d.InteractionCreate, p PanelConfig) bool {
 		}
 	}
 
+	if content == "" {
+		content = b.panelStatus(i.GuildID, user, p, allowed)
+		b.logger.Printf("discord panel unavailable role_ok=%t", allowed)
+	}
 	// Never log the interaction URL or a response containing the one-time ticket.
 	if _, err := b.s.InteractionResponseEdit(i.Interaction, &d.WebhookEdit{Content: &content, Components: &components}); err != nil {
 		b.logger.Print("discord: balasan panel tidak terkirim")

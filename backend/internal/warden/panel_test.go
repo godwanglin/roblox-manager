@@ -147,7 +147,7 @@ func TestPanelPrivateLogin(t *testing.T) {
 	p := PanelConfig{Link: Link{ChannelID: first, Enabled: true}, PanelOptions: PanelOptions{RoleID: second, Seconds: 90, Command: true}, MessageID: third, CommandID: primary}
 	b.svc.PanelEnabled = b.PanelEnabled
 	b.st.Guilds[primary] = Apps{Panel: p, Claim: Link{ChannelID: third, Enabled: true}}
-	hits, private, links, hints, normal := 0, 0, 0, 0, 0
+	hits, private, links, hints, normal, missing := 0, 0, 0, 0, 0, 0
 	resp := func(body string) *http.Response {
 		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}
 	}
@@ -159,14 +159,15 @@ func TestPanelPrivateLogin(t *testing.T) {
 			return r, nil
 		}
 		var input struct {
-			Guild   string
-			Discord string
-			Roblox  int64
-			Claim   string
-			Seconds int
+			Approved bool
+			Guild    string
+			Discord  string
+			Roblox   int64
+			Claim    string
+			Seconds  int
 		}
 		if r.URL.String() != "http://127.0.0.1:18787/api/warden/ticket" || r.Header.Get("X-Confirm") != "yes" || r.Header.Get("Authorization") != "Bearer "+cfg.PanelSecret ||
-			json.NewDecoder(r.Body).Decode(&input) != nil || input.Guild != primary || input.Discord != first || input.Roblox != 55 || input.Claim != req.ID || input.Seconds != 90 {
+			json.NewDecoder(r.Body).Decode(&input) != nil || !input.Approved || input.Guild != primary || input.Discord != first || input.Roblox != 55 || input.Claim != req.ID || input.Seconds != 90 {
 			t.Fatal("invalid panel request")
 		}
 		return resp(`{"ticket":"` + strings.Repeat("b", 64) + `"}`), nil
@@ -183,6 +184,9 @@ func TestPanelPrivateLogin(t *testing.T) {
 			var reply struct{ Content string }
 			if json.Unmarshal(raw, &reply) != nil {
 				t.Fatal("invalid reply")
+			}
+			if strings.Contains(reply.Content, "Role akses") || strings.Contains(reply.Content, "Klaim ulang") {
+				missing++
 			}
 			if strings.Contains(reply.Content, "login biasa") && strings.Contains(string(raw), "https://streamer.devnuby.id/login") {
 				normal++
@@ -212,7 +216,7 @@ func TestPanelPrivateLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.panelInteraction(i, p)
-	if hits != 3 || normal != 1 || links != 2 || private != 5 || hints != 2 {
+	if hits != 3 || normal != 1 || links != 2 || private != 6 || hints != 0 || missing != 2 {
 		t.Fatal("panel permissions or response", hits, links, private)
 	}
 }

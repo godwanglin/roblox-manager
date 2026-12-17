@@ -320,25 +320,10 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 		return
 	}
 	apps := b.Apps(i.GuildID)
-	if b.panelInteraction(i, apps.Panel) {
+	if b.claimInteraction(i, apps) || b.panelInteraction(i, apps.Panel) {
 		return
 	}
-	if b.helpInteraction(i, apps.Help) {
-		return
-	}
-	if !apps.accepts(i.ChannelID) || i.Member == nil || i.Member.User == nil {
-		return
-	}
-	switch i.Type {
-	case discordgo.InteractionMessageComponent:
-		if i.Message != nil && i.Message.ID == apps.MessageID && i.MessageComponentData().CustomID == b.claimID(idRegister) {
-			b.openForm(i)
-		}
-	case discordgo.InteractionModalSubmit:
-		if i.ModalSubmitData().CustomID == b.claimID(idForm) {
-			b.submitForm(i)
-		}
-	}
+	b.helpInteraction(i, apps.Help)
 }
 
 func (b *Bot) openForm(i *discordgo.InteractionCreate) {
@@ -346,7 +331,7 @@ func (b *Bot) openForm(i *discordgo.InteractionCreate) {
 	if b.localGuild != "" {
 		title += " (lokal)"
 	}
-	err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+	b.acknowledge(i, "claim_open", &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseModal,
 		Data: &discordgo.InteractionResponseData{
 			CustomID: b.claimID(idForm),
@@ -363,9 +348,6 @@ func (b *Bot) openForm(i *discordgo.InteractionCreate) {
 			},
 		},
 	})
-	if err != nil {
-		b.logger.Printf("discord: open form: %v", err)
-	}
 }
 
 func formValue(d discordgo.ModalSubmitInteractionData, id string) string {
@@ -385,11 +367,10 @@ func formValue(d discordgo.ModalSubmitInteractionData, id string) string {
 
 func (b *Bot) submitForm(i *discordgo.InteractionCreate) {
 	// the checks take a few seconds: acknowledge now (only the player sees the answer)
-	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+	if !b.acknowledge(i, "claim_submit", &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseDeferredChannelMessageWithSource,
 		Data: &discordgo.InteractionResponseData{Flags: discordgo.MessageFlagsEphemeral},
-	}); err != nil {
-		b.logger.Printf("discord: defer: %v", err)
+	}) {
 		return
 	}
 	d := i.ModalSubmitData()
@@ -453,7 +434,7 @@ func (b *Bot) submitForm(i *discordgo.InteractionCreate) {
 	}
 	empty := ""
 	if _, err := b.s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &empty, Embeds: &[]*discordgo.MessageEmbed{embed}, Components: &comps}); err != nil {
-		b.logger.Printf("discord: reply: %v", err)
+		b.logger.Print("discord: balasan daftar tidak terkirim")
 	}
 }
 

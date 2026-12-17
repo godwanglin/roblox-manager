@@ -20,13 +20,14 @@ const (
 )
 
 type panelGrant struct {
-	Guild   string `json:"guild"`
-	Seconds int    `json:"seconds,omitempty"`
-	Discord string `json:"discord"`
-	Roblox  int64  `json:"roblox"`
-	Name    string `json:"name"`
-	TikTok  string `json:"tiktok"`
-	Claim   string `json:"claim"`
+	Approved bool   `json:"approved,omitempty"`
+	Guild    string `json:"guild"`
+	Seconds  int    `json:"seconds,omitempty"`
+	Discord  string `json:"discord"`
+	Roblox   int64  `json:"roblox"`
+	Name     string `json:"name"`
+	TikTok   string `json:"tiktok"`
+	Claim    string `json:"claim"`
 }
 
 func (s *Service) panelGrants() []panelGrant {
@@ -50,7 +51,7 @@ func (s *Service) panelGrants() []panelGrant {
 		if joined := r.Discord.JoinedAt; joined != nil && joined.After(q.CreatedAt) {
 			continue
 		}
-		grants = append(grants, panelGrant{Guild: q.GuildID, Discord: q.DiscordID, Roblox: r.UserID, Name: r.Name, TikTok: r.TikTok.Username, Claim: q.ID})
+		grants = append(grants, panelGrant{Guild: q.GuildID, Discord: q.DiscordID, Roblox: r.UserID, Name: r.Name, TikTok: r.TikTok.Username, Claim: q.ID, Approved: true})
 		used[q.DiscordID] = true
 		delete(active, q.UserID)
 	}
@@ -69,6 +70,7 @@ func (s *Service) panelGrants() []panelGrant {
 	return grants
 }
 
+var ErrNoPanelGrant = errors.New("belum ada akses panel aktif")
 var ErrStandalonePanel = errors.New("gunakan login panel biasa")
 var errPanel = errors.New("panel streamer tidak tersedia")
 
@@ -159,5 +161,5 @@ func (s *Service) PanelLogin(ctx context.Context, guild, user string, seconds in
 		}
 		return panelOrigin + "/login#ticket=" + result.Ticket, nil
 	}
-	return "", errPanel
+	return "", ErrNoPanelGrant
 }
