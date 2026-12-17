@@ -58,6 +58,7 @@ type TikTokState struct {
 }
 
 type DiscordState struct {
+	RequestID       string     `json:"requestId,omitempty"`
 	ReclaimRequired bool       `json:"reclaimRequired,omitempty"`
 	GuildID         string     `json:"guildId,omitempty"`
 	ID              string     `json:"id"`

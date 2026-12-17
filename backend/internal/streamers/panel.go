@@ -3,9 +3,11 @@ package streamers
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -31,7 +33,7 @@ func (s *Service) panelGrants() []panelGrant {
 	u := s.Universe()
 	active := map[int64]Record{}
 	for _, r := range s.Store.List(u) {
-		if r.Discord.GuildID != "" && s.PanelEnabled != nil && s.PanelEnabled(r.Discord.GuildID) && r.Discord.InServer && r.LiveEligible() && Roles[r.Role] != "" {
+		if r.Discord.ID != "" && r.Discord.GuildID != "" && s.PanelEnabled != nil && s.PanelEnabled(r.Discord.GuildID) && r.Discord.InServer && r.LiveEligible() && Roles[r.Role] != "" {
 			active[r.UserID] = r
 		}
 	}
@@ -42,7 +44,7 @@ func (s *Service) panelGrants() []panelGrant {
 			continue
 		}
 		r, ok := active[q.UserID]
-		if !ok || q.GuildID != r.Discord.GuildID || r.Discord.ID != q.DiscordID || !strings.EqualFold(r.TikTok.Username, q.TikTok) {
+		if !ok || (r.Discord.RequestID != "" && r.Discord.RequestID != q.ID) || q.GuildID != r.Discord.GuildID || r.Discord.ID != q.DiscordID || !strings.EqualFold(r.TikTok.Username, q.TikTok) {
 			continue
 		}
 		if joined := r.Discord.JoinedAt; joined != nil && joined.After(q.CreatedAt) {
@@ -52,9 +54,22 @@ func (s *Service) panelGrants() []panelGrant {
 		used[q.DiscordID] = true
 		delete(active, q.UserID)
 	}
+	// Direct registrations and pre-guild records use the active membership.
+	// Never bypass a pending or failed Discord approval.
+	for _, r := range active {
+		d := r.Discord
+		if d.GuildID != s.cfg.StreamerGuild || d.RequestID != "" || used[d.ID] ||
+			d.JoinedAt == nil || d.JoinedAt.IsZero() || d.LeftAt != nil || d.Error != "" {
+			continue
+		}
+		sum := sha256.Sum256([]byte(fmt.Sprintf("%s/%s/%d/%d/%d", d.GuildID, d.ID, r.UserID, r.CreatedAt.UnixNano(), d.JoinedAt.UnixNano())))
+		grants = append(grants, panelGrant{Guild: d.GuildID, Discord: d.ID, Roblox: r.UserID, Name: r.Name, TikTok: r.TikTok.Username, Claim: hex.EncodeToString(sum[:6])})
+		used[d.ID] = true
+	}
 	return grants
 }
 
+var ErrStandalonePanel = errors.New("gunakan login panel biasa")
 var errPanel = errors.New("panel streamer tidak tersedia")
 
 func (s *Service) panelPost(ctx context.Context, action string, body, out any) error {
@@ -78,6 +93,9 @@ func (s *Service) panelPost(ctx context.Context, action string, body, out any) e
 		return errPanel
 	}
 	defer resp.Body.Close()
+	if action == "ticket" && resp.StatusCode == http.StatusConflict {
+		return ErrStandalonePanel
+	}
 	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(out) != nil {
 		return errPanel
 	}
@@ -130,7 +148,10 @@ func (s *Service) PanelLogin(ctx context.Context, guild, user string, seconds in
 		var result struct {
 			Ticket string `json:"ticket"`
 		}
-		if s.panelPost(ctx, "ticket", g, &result) != nil || len(result.Ticket) != 64 {
+		if err := s.panelPost(ctx, "ticket", g, &result); err != nil {
+			return "", err
+		}
+		if len(result.Ticket) != 64 {
 			return "", errPanel
 		}
 		if _, err := hex.DecodeString(result.Ticket); err != nil {

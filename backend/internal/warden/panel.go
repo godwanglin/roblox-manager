@@ -2,7 +2,10 @@ package warden
 
 import (
 	"context"
+	"errors"
 	"fmt"
+
+	"hihu-dashboard/internal/streamers"
 	"slices"
 	"time"
 
@@ -68,6 +71,9 @@ func (b *Bot) panelInteraction(i *d.InteractionCreate, p PanelConfig) bool {
 		if url, err := b.svc.PanelLogin(ctx, i.GuildID, i.Member.User.ID, p.Seconds); err == nil {
 			content = fmt.Sprintf("Tautan pribadi ini berlaku %d detik dan hanya bisa digunakan sekali. Jangan bagikan kepada siapa pun.", p.Seconds)
 			components = append(components, d.ActionsRow{Components: []d.MessageComponent{d.Button{Style: d.LinkButton, Label: "Masuk ke Panel", URL: url}}})
+		} else if errors.Is(err, streamers.ErrStandalonePanel) {
+			content = "Kamu sudah terdaftar. Akun panelmu menggunakan login biasa. Masuk dengan username dan password yang sudah ada."
+			components = append(components, d.ActionsRow{Components: []d.MessageComponent{d.Button{Style: d.LinkButton, Label: "Buka halaman login", URL: "https://streamer.devnuby.id/login"}}})
 		}
 	}
 

@@ -57,6 +57,7 @@ func (s *Service) Universe() string { return s.cfg.StreamerUniverse }
 
 type Input struct {
 	claimedAt    time.Time
+	requestID    string
 	GuildID      string `json:"-"`       // Set only for a verified gateway interaction.
 	Roblox       string `json:"roblox"`  // username or user ID
 	TikTok       string `json:"tiktok"`  // username, @username or profile link
@@ -210,7 +211,7 @@ func (s *Service) checkDiscord(ctx context.Context, raw, guild string) DiscordCh
 	if guild != "" {
 		m, err = s.Bot.GuildMember(ctx, guild, q)
 	} else {
-		m, guild, err = s.findMember(ctx, q, "")
+		m, guild, err = s.findMember(ctx, q, s.cfg.StreamerGuild)
 	}
 	if err != nil {
 		d.Status, d.Error = DiscordError, err.Error()
@@ -342,14 +343,19 @@ func (s *Service) lock(u string, id int64) (func(), error) {
 }
 
 type RegisterResult struct {
-	Record *Record     `json:"record,omitempty"`
-	Check  CheckResult `json:"check"`
-	Error  string      `json:"error,omitempty"`
+	Warning string      `json:"warning,omitempty"`
+	Record  *Record     `json:"record,omitempty"`
+	Check   CheckResult `json:"check"`
+	Error   string      `json:"error,omitempty"`
 }
 
 // Register re-runs every check (never trusts the browser), then writes the game role + local record.
 func (s *Service) Register(ctx context.Context, u string, in Input, remote string) (RegisterResult, int) {
-	return s.register(ctx, u, in, remote, false)
+	res, status := s.register(ctx, u, in, remote, false)
+	if res.Record != nil {
+		s.panelChanged()
+	}
+	return res, status
 }
 
 func (s *Service) register(ctx context.Context, u string, in Input, remote string, automatic bool) (RegisterResult, int) {
@@ -407,7 +413,7 @@ func (s *Service) register(ctx context.Context, u string, in Input, remote strin
 		if guild == "" {
 			guild = chk.Discord.GuildID
 		}
-		r.Discord = DiscordState{GuildID: guild, ID: du.ID, Username: du.Username, GlobalName: du.GlobalName, Avatar: chk.Discord.Avatar,
+		r.Discord = DiscordState{RequestID: in.requestID, GuildID: guild, ID: du.ID, Username: du.Username, GlobalName: du.GlobalName, Avatar: chk.Discord.Avatar,
 			InServer: true, JoinedAt: chk.Discord.JoinedAt, CheckedAt: now}
 		r.Note = strings.TrimSpace(in.Note)
 		r.Game = gs

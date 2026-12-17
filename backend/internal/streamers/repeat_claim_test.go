@@ -3,6 +3,7 @@ package streamers
 import (
 	"context"
 	"testing"
+	"time"
 
 	"hihu-dashboard/internal/config"
 )
@@ -56,6 +57,20 @@ func TestRepeatClaimUsesActivePanelGrant(t *testing.T) {
 	if _, err = st.Update("u", 12, func(r *Record, _ bool) { r.Discord.ID = "member" }); err != nil {
 		t.Fatal(err)
 	}
+	s.cfg.StreamerGuild = "guild"
+	joined := time.Now()
+	if _, err = st.Update("u", 12, func(r *Record, _ bool) { r.Discord.JoinedAt = &joined; r.Discord.RequestID = q.ID }); err != nil {
+		t.Fatal(err)
+	}
+	check("guild", "Player", "creator", false)
+	if _, err = st.Update("u", 12, func(r *Record, _ bool) { r.Discord.RequestID = "" }); err != nil {
+		t.Fatal(err)
+	}
+	check("guild", "Player", "creator", true)
+	if _, err = st.Update("u", 12, func(r *Record, _ bool) { r.Discord.ReclaimRequired = true }); err != nil {
+		t.Fatal(err)
+	}
+	check("guild", "Player", "creator", false)
 	s.PanelEnabled = func(string) bool { return false }
 	check("guild", "Player", "creator", false)
 }

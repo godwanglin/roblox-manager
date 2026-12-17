@@ -119,6 +119,11 @@ func (s *Server) registerStreamer(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 	res, code := svc.Register(ctx, u, in, remote(r))
+	if rec := res.Record; rec != nil && u == svc.Universe() && rec.Discord.GuildID == s.cfg.StreamerGuild && s.warden != nil && s.warden.PanelEnabled(rec.Discord.GuildID) {
+		if err := s.warden.GrantVerified(ctx, rec.Discord.GuildID, rec.Discord.ID, remote(r)); err != nil {
+			res.Warning = err.Error()
+		}
+	}
 	writeJSON(w, code, res)
 }
 

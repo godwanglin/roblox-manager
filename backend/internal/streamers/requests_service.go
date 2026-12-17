@@ -123,7 +123,7 @@ func (s *Service) approve(ctx context.Context, u, id, role, remote string, autom
 		role = "Streamers"
 	}
 	res, _ := s.register(ctx, u, Input{
-		claimedAt: req.CreatedAt, GuildID: req.GuildID, Roblox: strconv.FormatInt(req.UserID, 10), TikTok: req.TikTok, Discord: req.DiscordID, Role: role,
+		requestID: req.ID, claimedAt: req.CreatedAt, GuildID: req.GuildID, Roblox: strconv.FormatInt(req.UserID, 10), TikTok: req.TikTok, Discord: req.DiscordID, Role: role,
 		TikTokManual: !automatic, Note: "Daftar sendiri lewat Discord",
 	}, remote, automatic)
 	if res.Record == nil {

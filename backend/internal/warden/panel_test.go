@@ -147,12 +147,17 @@ func TestPanelPrivateLogin(t *testing.T) {
 	p := PanelConfig{Link: Link{ChannelID: first, Enabled: true}, PanelOptions: PanelOptions{RoleID: second, Seconds: 90, Command: true}, MessageID: third, CommandID: primary}
 	b.svc.PanelEnabled = b.PanelEnabled
 	b.st.Guilds[primary] = Apps{Panel: p, Claim: Link{ChannelID: third, Enabled: true}}
-	hits, private, links, hints := 0, 0, 0, 0
+	hits, private, links, hints, normal := 0, 0, 0, 0, 0
 	resp := func(body string) *http.Response {
 		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}
 	}
 	http.DefaultTransport = transport(func(r *http.Request) (*http.Response, error) {
 		hits++
+		if hits == 3 {
+			r := resp("{}")
+			r.StatusCode = 409
+			return r, nil
+		}
 		var input struct {
 			Discord string
 			Roblox  int64
@@ -178,6 +183,9 @@ func TestPanelPrivateLogin(t *testing.T) {
 			if json.Unmarshal(raw, &reply) != nil {
 				t.Fatal("invalid reply")
 			}
+			if strings.Contains(reply.Content, "login biasa") && strings.Contains(string(raw), "https://streamer.devnuby.id/login") {
+				normal++
+			}
 			if strings.Contains(reply.Content, "<#"+third+">") {
 				hints++
 			}
@@ -192,6 +200,7 @@ func TestPanelPrivateLogin(t *testing.T) {
 	i.Type = d.InteractionMessageComponent
 	i.Data = d.MessageComponentInteractionData{CustomID: panelButton}
 	b.panelInteraction(i, p)
+	b.panelInteraction(i, p)
 	i.Member.Roles = nil
 	b.panelInteraction(i, p)
 	i.Member.Roles = []string{second}
@@ -202,7 +211,7 @@ func TestPanelPrivateLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.panelInteraction(i, p)
-	if hits != 2 || links != 2 || private != 4 || hints != 2 {
+	if hits != 3 || normal != 1 || links != 2 || private != 5 || hints != 2 {
 		t.Fatal("panel permissions or response", hits, links, private)
 	}
 }

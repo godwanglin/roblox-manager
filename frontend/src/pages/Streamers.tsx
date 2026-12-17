@@ -323,9 +323,10 @@ function RegisterModal({ open, onClose, cfg, universe, onDone, initial }: {
     setSaving(true);
     setErr(null);
     try {
-      const res = await api<{ record: StreamerRecord; check: StreamerCheck }>(`/universes/${universe}/streamers`, { method: "POST", body, confirm: true });
+      const res = await api<{ record: StreamerRecord; warning?: string; check: StreamerCheck }>(`/universes/${universe}/streamers`, { method: "POST", body, confirm: true });
       toast(`${user.displayName} terdaftar sebagai ${ROLE_LABEL[role].toLowerCase()}.`);
       if (res.record.game.error) toast(res.record.game.error, "info");
+      if (res.warning) toast(res.warning, "info");
       onDone(res.record);
     } catch (e) {
       setErr((e as Error).message);
