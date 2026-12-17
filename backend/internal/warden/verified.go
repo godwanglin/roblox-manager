@@ -16,7 +16,7 @@ func isVerifiedName(name string) bool {
 	return strings.EqualFold(strings.Join(strings.Fields(name), " "), verifiedName)
 }
 
-// Only called for a saved admin approval. Never take the target role from the client.
+// Only called for a saved approval. Never take the target role from the client.
 func (b *Bot) GrantVerified(ctx context.Context, guild, user, remote string) error {
 	id := b.Apps(guild).VerifiedRoleID
 	if id == "" || !b.handlesGuild(guild) || user == "" {

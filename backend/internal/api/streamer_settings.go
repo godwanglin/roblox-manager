@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"hihu-dashboard/internal/audit"
+	"hihu-dashboard/internal/streamers"
 )
 
 // ---------------------------------------------------------------- streamer settings (live, no restart)
@@ -35,8 +36,8 @@ func (s *Server) putStreamerSettings(w http.ResponseWriter, r *http.Request) {
 	cur := svc.Settings.Get()
 	before, _ := json.Marshal(cur)
 	if body.MinSummits != nil {
-		if *body.MinSummits < 0 || *body.MinSummits > 1000000 {
-			writeErr(w, http.StatusBadRequest, "minimal summit harus 0 sampai 1.000.000")
+		if *body.MinSummits < streamers.AutoSummitFloor || *body.MinSummits > 1000000 {
+			writeErr(w, http.StatusBadRequest, "ambang persetujuan otomatis harus 100 sampai 1.000.000")
 			return
 		}
 		cur.MinSummits = *body.MinSummits

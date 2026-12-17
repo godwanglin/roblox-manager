@@ -83,12 +83,3 @@ func (s *Service) GameOnly(ctx context.Context, u string, fresh bool) ([]GameOnl
 	}
 	return out, nil
 }
-
-// gameRole reads the role the game currently has for a user ("" = none / unknown).
-func (s *Service) gameRole(ctx context.Context, u string, id int64) string {
-	gs, err := s.readGame(ctx, u, id)
-	if err != nil {
-		return ""
-	}
-	return gs.Role
-}

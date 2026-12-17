@@ -32,7 +32,7 @@ func (b *Bot) scanLive(ctx context.Context) {
 	fails := 0
 	var lastErr error
 	for _, r := range b.svc.Store.List(u) {
-		if r.Role == "" || r.TikTok.Username == "" {
+		if !r.LiveEligible() {
 			continue
 		}
 		c, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -63,6 +63,11 @@ func (b *Bot) scanLive(ctx context.Context) {
 }
 
 func (b *Bot) applyLive(u string, r streamers.Record, info streamers.LiveInfo) {
+	current, ok := b.svc.Store.Get(u, r.UserID)
+	if !ok || !current.LiveEligible() || current.TikTok.Username != r.TikTok.Username {
+		return
+	}
+	r = current
 	now := time.Now().UTC()
 	prev := r.Live
 	switch {

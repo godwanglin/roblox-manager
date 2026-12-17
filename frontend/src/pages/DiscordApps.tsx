@@ -5,13 +5,14 @@ import { api } from "../lib/api";
 import { useDiscordChannels } from "../lib/useDiscordChannels";
 import { type Connections, type Feature } from "../lib/discordPreview";
 import { useApp } from "../lib/app";
-import { useAsync } from "../lib/hooks";
+import { useAsync, useLocalState } from "../lib/hooks";
 import { RoleCards } from "./RoleCards";
+import { StreamerPanel } from "./StreamerPanel";
 import { AccessGate } from "./AccessGate";
 
 type Guild = { id: string; name: string };
 type Greeting = { title: string; description: string; footer: string; banner?: string; thumbnail?: string };
-type State = { guildId: string; online: boolean; apps: Connections; memberEvents: boolean; boostWarning?: string; previews: Partial<Record<Feature, Greeting>> };
+type State = { panelRoles?: { id: string; name: string }[]; guildId: string; online: boolean; apps: Connections; memberEvents: boolean; boostWarning?: string; previews: Partial<Record<Feature, Greeting>> };
 type Props = {
   guild: Guild; local: boolean; blocked: boolean; busy: boolean; setBusy: (v: boolean) => void;
 };
@@ -48,8 +49,16 @@ const features = {
   },
 };
 
+const tabs = [
+  { id: "streamer", label: "Streamer" },
+  { id: "community", label: "Komunitas" },
+  { id: "roles", label: "Role & akses" },
+];
+
 export function DiscordApps(props: Props) {
   const { guild, local } = props;
+  const [savedTab, selectTab] = useLocalState("hihu.discord.apps.category." + guild.id, "streamer");
+  const active = tabs.some(t => t.id === savedTab) ? savedTab : "streamer";
   const list = useDiscordChannels(guild.id, props.busy);
   const state = useAsync(async signal => {
     const response = await api<State>("/discord/apps", { signal, query: { guildId: guild.id } });
@@ -66,29 +75,59 @@ export function DiscordApps(props: Props) {
   const channels = list.data.channels.filter(c => c.type === 0 || c.type === 5)
     .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
     .map(c => ({ ...c, label: [categories.get(c.parent_id ?? ""), "#" + c.name].filter(Boolean).join(" / ") }));
-  return <>
-    {!local && !data.online && <Alert tone="warning" title="Eclipse Warden belum terhubung">Muat ulang setelah bot online untuk mengubah koneksi.</Alert>}
-    {local && <Alert tone={data.online ? "info" : "warning"} title={data.online ? "Gateway lokal terhubung" : "Gateway lokal tidak aktif untuk server ini"}>
-      {data.online ? "Koneksi tersimpan di komputer ini. Bot memproses pendaftaran dan boost. Pengumuman LIVE tanpa ping. Pendaftaran masuk antrean lokal tanpa mengubah role di game."
-        : "Panel dan pesan uji dikirim langsung ke Discord. Pesan otomatis anggota, boost, dan LIVE tidak berjalan dari komputer ini."}
-    </Alert>}
-    {data.online && !data.memberEvents && <Alert tone="warning" title="Selamat datang dan Perpisahan belum aktif" action={<button className="btn btn-ghost" disabled={props.busy} onClick={reload}>Cek lagi</button>}>
-      Aktifkan Server Members Intent di Discord Developer Portal lalu simpan.
-      {local ? " Gateway lokal memeriksa izin setiap 30 detik dan akan tersambung ulang otomatis." : " Mulai ulang bot setelah izin aktif."}
-    </Alert>}
-    {!channels.length && <Alert tone="warning" title="Belum ada kanal yang tersedia">Buat kanal teks atau beri bot akses ke kanal yang sudah ada.</Alert>}
+  const renderCards = (ids: Feature[]) => (
     <div className="grid gap-4 xl:grid-cols-2">
-      {(Object.keys(features) as Feature[]).map(id => <AppCard key={id} {...props} id={id}
+      {ids.map(id => <AppCard key={id} {...props} id={id}
         preview={data.previews?.[id]} memberEvents={data.memberEvents} online={data.online}
         warning={id === "boosters" ? data.boostWarning : undefined}
         blocked={props.blocked || (!local && !data.online)}
         channels={channels} apps={data.apps} reload={reload}
         saved={apps => state.setData({ ...data, apps })} />)}
     </div>
-    <RoleCards {...props} online={data.online} channels={channels} apps={data.apps}
-      saved={apps => state.setData({ ...data, apps })} />
-    <AccessGate {...props} online={data.online} channels={list.data.channels} apps={data.apps}
-      saved={apps => state.setData({ ...data, apps })} />
+  );
+  return <>
+    {!local && !data.online && <Alert tone="warning" title="Eclipse Warden belum terhubung">Muat ulang setelah bot online untuk mengubah koneksi.</Alert>}
+    {local && <Alert tone={data.online ? "info" : "warning"} title={data.online ? "Gateway lokal terhubung" : "Gateway lokal tidak aktif untuk server ini"}>
+      {data.online ? "Koneksi tersimpan di komputer ini. Bot memproses pendaftaran dan boost. Pengumuman LIVE tanpa ping. Pendaftaran masuk antrean lokal tanpa mengubah role di game."
+        : "Panel dan pesan uji dikirim langsung ke Discord. Pesan otomatis anggota, boost, dan LIVE tidak berjalan dari komputer ini."}
+    </Alert>}
+    {active === "community" && data.online && !data.memberEvents && <Alert tone="warning" title="Selamat datang dan Perpisahan belum aktif" action={<button className="btn btn-ghost" disabled={props.busy} onClick={reload}>Cek lagi</button>}>
+      Aktifkan Server Members Intent di Discord Developer Portal lalu simpan.
+      {local ? " Gateway lokal memeriksa izin setiap 30 detik dan akan tersambung ulang otomatis." : " Mulai ulang bot setelah izin aktif."}
+    </Alert>}
+    {!channels.length && <Alert tone="warning" title="Belum ada kanal yang tersedia">Buat kanal teks atau beri bot akses ke kanal yang sudah ada.</Alert>}
+    <div role="tablist" aria-label="Kategori Apps" className="grid grid-cols-3 gap-1 rounded-control border border-line bg-canvas p-1">
+      {tabs.map(({ id, label }, index) => (
+        <button key={id} type="button" role="tab" id={"tab-" + id} aria-controls={"apps-" + id}
+          aria-selected={active === id} tabIndex={active === id ? 0 : -1}
+          className={"rounded-control px-1 py-2 text-xs font-medium sm:text-sm " +
+            (active === id ? "bg-surface-2 text-fg" : "text-fg-muted hover:bg-hover")}
+          onClick={() => selectTab(id)}
+          onKeyDown={event => {
+            const next = { ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length,
+              Home: 0, End: tabs.length - 1 }[event.key];
+            if (typeof next !== "number") return;
+            event.preventDefault();
+            selectTab(tabs[next].id);
+            document.getElementById("tab-" + tabs[next].id)?.focus();
+          }}>{label}</button>
+      ))}
+    </div>
+    <section role="tabpanel" id="apps-streamer" aria-labelledby="tab-streamer" hidden={active !== "streamer"} className="space-y-4">
+      {renderCards(["claim", "live"])}
+      <StreamerPanel key={guild.id + ":" + data.apps.revision} {...props} apps={data.apps}
+        roles={data.panelRoles} channels={channels} online={data.online} reload={reload}
+        saved={apps => state.setData({ ...data, apps })} />
+    </section>
+    <section role="tabpanel" id="apps-community" aria-labelledby="tab-community" hidden={active !== "community"}>
+      {renderCards(["welcome", "goodbye", "invite", "boosters"])}
+    </section>
+    <section role="tabpanel" id="apps-roles" aria-labelledby="tab-roles" hidden={active !== "roles"} className="space-y-4">
+      <RoleCards {...props} online={data.online} channels={channels} apps={data.apps}
+        saved={apps => state.setData({ ...data, apps })} />
+      <AccessGate {...props} online={data.online} channels={list.data.channels} apps={data.apps}
+        saved={apps => state.setData({ ...data, apps })} />
+    </section>
     <p className="text-xs text-fg-muted">Bot perlu izin melihat kanal, mengirim pesan, dan menyematkan tautan. Memutus koneksi tidak menghapus kanal.</p>
   </>;
 }

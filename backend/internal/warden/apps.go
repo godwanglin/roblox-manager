@@ -1,8 +1,6 @@
 package warden
 
 import (
-	"slices"
-	"strings"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,7 +8,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -29,6 +29,7 @@ func (l Link) active() string {
 }
 
 type Apps struct {
+	Panel           PanelConfig `json:"panel"`
 	Help            *HelpPanel  `json:"adminCall,omitempty"`
 	Gate            *AccessGate `json:"gate,omitempty"`
 	VerifiedRoleID  string      `json:"verifiedRoleId,omitempty"`
@@ -135,7 +136,7 @@ func (b *Bot) checkTarget(ctx context.Context, guild, app, id string) error {
 	if perms&needed != needed {
 		return errors.New("Bot perlu izin melihat kanal, mengirim pesan, dan menyematkan tautan.")
 	}
-	if (app == "claim" || app == "invite" || app == "roles") && perms&discordgo.PermissionReadMessageHistory == 0 {
+	if (app == "panel" || app == "claim" || app == "invite" || app == "roles") && perms&discordgo.PermissionReadMessageHistory == 0 {
 		return errors.New("Bot perlu izin membaca riwayat pesan untuk panel ini.")
 	}
 	if app == "invite" && perms&discordgo.PermissionCreateInstantInvite == 0 {
@@ -211,7 +212,9 @@ func (b *Bot) updateNames(string, Apps) {
 	}
 	slices.Sort(claim)
 	slices.Sort(live)
-	b.setStatus(func(st *Status) { st.ClaimChannel, st.LiveChannel = strings.Join(claim, ", #"), strings.Join(live, ", #") })
+	b.setStatus(func(st *Status) {
+		st.ClaimChannel, st.LiveChannel = strings.Join(claim, ", #"), strings.Join(live, ", #")
+	})
 }
 
 func (b *Bot) refreshPanels() error {
@@ -248,6 +251,9 @@ var ErrStale = errors.New("Koneksi sudah berubah. Muat ulang sebelum menyimpan."
 
 // Change updates one feature. The other may point to the same channel.
 func (b *Bot) Change(ctx context.Context, guild, app string, link Link, revision uint64) (Result, error) {
+	if !b.handlesGuild(guild) {
+		return Result{Before: b.Apps(guild)}, errors.New("Gateway tidak melayani server ini.")
+	}
 	if !b.setupOnce.TryLock() {
 		return Result{Before: b.Apps(guild)}, errors.New("Bot sedang menyinkronkan koneksi. Coba lagi sebentar.")
 	}

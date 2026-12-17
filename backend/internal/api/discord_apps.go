@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"hihu-dashboard/internal/audit"
+	"hihu-dashboard/internal/discord"
 	"hihu-dashboard/internal/warden"
 )
 
@@ -40,16 +41,17 @@ func (s *Server) handleDiscordApps(w http.ResponseWriter, r *http.Request, local
 	}
 	app := r.PathValue("app")
 	var input struct {
-		Guild    string  `json:"guildId"`
-		Channel  *string `json:"channelId"`
-		Enabled  *bool   `json:"enabled"`
-		Revision *uint64 `json:"revision"`
+		Panel    *warden.PanelOptions `json:"panel"`
+		Guild    string               `json:"guildId"`
+		Channel  *string              `json:"channelId"`
+		Enabled  *bool                `json:"enabled"`
+		Revision *uint64              `json:"revision"`
 	}
 	guild := q(r, "guildId")
 	if write {
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
 		dec.DisallowUnknownFields()
-		if dec.Decode(&input) != nil || dec.Decode(new(any)) != io.EOF || (app != "claim" && app != "live" && app != "welcome" && app != "goodbye" && app != "invite" && app != "boosters") ||
+		if dec.Decode(&input) != nil || dec.Decode(new(any)) != io.EOF || (app == "panel") != (input.Panel != nil) || (app != "panel" && app != "claim" && app != "live" && app != "welcome" && app != "goodbye" && app != "invite" && app != "boosters") ||
 			input.Channel == nil || input.Enabled == nil || input.Revision == nil || (*input.Channel != "" && (!digitsOnly(*input.Channel) || len(*input.Channel) > 20 || len(*input.Channel) < 15)) || (*input.Enabled && *input.Channel == "") {
 			writeErr(w, 400, "Periksa aplikasi, kanal, dan status koneksi.")
 			return
@@ -89,17 +91,29 @@ func (s *Server) handleDiscordApps(w http.ResponseWriter, r *http.Request, local
 			previews["boosters"], boostWarning = s.warden.BoostPreview(check, guild, server.Name)
 			stop()
 		}
+		var roles []discord.AccessRole
+		if online {
+			roles, _ = s.streamers.Bot.AccessRoles(ctx, guild)
+		}
 		apps.InviteCode = ""
-		writeJSON(w, 200, map[string]any{"guildId": guild, "apps": apps, "online": online,
+		writeJSON(w, 200, map[string]any{"guildId": guild, "apps": apps, "online": online, "panelRoles": roles,
 			"memberEvents": online && s.warden.MemberEvents(), "previews": previews, "boostWarning": boostWarning})
 		return
 	}
 	link := warden.Link{ChannelID: *input.Channel, Enabled: *input.Enabled}
-	result, err := s.warden.Change(ctx, guild, app, link, *input.Revision)
+	var result warden.Result
+	var err error
+	var detail any = link
+	if app == "panel" {
+		result, err = s.warden.ChangePanel(ctx, guild, link, *input.Panel, *input.Revision)
+		detail = result.Apps.Panel
+	} else {
+		result, err = s.warden.Change(ctx, guild, app, link, *input.Revision)
+	}
 	result.Before.InviteCode = ""
 	result.Apps.InviteCode = ""
 	before, _ := json.Marshal(result.Before)
-	event := audit.Event{Action: "discord.apps." + app, Target: guild, Before: before, Detail: link, Remote: remote(r), OK: err == nil}
+	event := audit.Event{Action: "discord.apps." + app, Target: guild, Before: before, Detail: detail, Remote: remote(r), OK: err == nil}
 	if err != nil {
 		event.Error = err.Error()
 		s.audit.Write(event)

@@ -94,6 +94,7 @@ func main() {
 		logger.Printf("discord bot: not configured (DISCORD_BOT_TOKEN)")
 	} else {
 		srv.SetWarden(bot)
+		go ss.WatchPanel(ctx)
 		go srv.WatchGate(ctx)
 		go bot.WatchInvites(ctx, al)
 	}

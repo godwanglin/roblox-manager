@@ -58,16 +58,17 @@ type TikTokState struct {
 }
 
 type DiscordState struct {
-	GuildID    string     `json:"guildId,omitempty"`
-	ID         string     `json:"id"`
-	Username   string     `json:"username"`
-	GlobalName string     `json:"globalName,omitempty"`
-	Avatar     string     `json:"avatar,omitempty"`
-	InServer   bool       `json:"inServer"`
-	JoinedAt   *time.Time `json:"joinedAt,omitempty"` // when they joined the Discord server
-	LeftAt     *time.Time `json:"leftAt,omitempty"`   // first check that found them gone
-	CheckedAt  time.Time  `json:"checkedAt"`
-	Error      string     `json:"error,omitempty"`
+	ReclaimRequired bool       `json:"reclaimRequired,omitempty"`
+	GuildID         string     `json:"guildId,omitempty"`
+	ID              string     `json:"id"`
+	Username        string     `json:"username"`
+	GlobalName      string     `json:"globalName,omitempty"`
+	Avatar          string     `json:"avatar,omitempty"`
+	InServer        bool       `json:"inServer"`
+	JoinedAt        *time.Time `json:"joinedAt,omitempty"` // when they joined the Discord server
+	LeftAt          *time.Time `json:"leftAt,omitempty"`   // first check that found them gone
+	CheckedAt       time.Time  `json:"checkedAt"`
+	Error           string     `json:"error,omitempty"`
 }
 
 type GameState struct {

@@ -152,6 +152,10 @@ func TestLiveDestinations(t *testing.T) {
 	rec := streamers.Record{UserID: 1, Name: "Test"}
 	rec.Discord.ID = "123"
 	rec.TikTok.Username = "test"
+	rec.Role = "Streamers"
+	if _, err := b.svc.Store.Update("1", 1, func(v *streamers.Record, _ bool) { *v = rec }); err != nil {
+		t.Fatal(err)
+	}
 	if b.forGuild(rec, other).Discord.ID != "" {
 		t.Fatal("cross-guild mention")
 	}
@@ -168,6 +172,13 @@ func TestLiveDestinations(t *testing.T) {
 	b.applyLive("1", saved, streamers.LiveInfo{})
 	if len(*writes) != 4 || !strings.HasPrefix((*writes)[3], "PATCH") {
 		t.Fatal("missing end edits")
+	}
+	if _, err := b.svc.Store.Update("1", 1, func(v *streamers.Record, _ bool) { v.Discord.ReclaimRequired = true }); err != nil {
+		t.Fatal(err)
+	}
+	b.applyLive("1", saved, streamers.LiveInfo{Live: true, RoomID: "late-room"})
+	if len(*writes) != 4 {
+		t.Fatal("sent a stale LIVE notification after departure")
 	}
 }
 

@@ -46,6 +46,8 @@ type Config struct {
 	StreamerTopic    string        // STREAMER_TOPIC: MessagingService topic, makes live servers apply at once
 	StreamerGroupID  int64         // STREAMER_GROUP_ID: Roblox community the streamer must have joined
 	SummitStore      string        // SUMMIT_STORE: ordered data store of the summit board (key = UserId)
+	PanelSecret      string        // STREAMER_PANEL_SECRET: separate backend credential
+	StreamerGuild    string        // STREAMER_ACCESS_GUILD: revoke game access on departure
 	StreamerUniverse string        // STREAMER_UNIVERSE: game the Discord bot registers streamers for (Mount HIHU)
 	DiscordCategory  string        // DISCORD_CATEGORY: category the bot keeps its channels in
 	DiscordClaim     string        // DISCORD_CLAIM_CHANNEL: self-registration channel
@@ -110,6 +112,8 @@ func Load() (*Config, error) {
 		StreamerStore:    get("STREAMER_STORE", "HIHUStreamers_v1"),
 		StreamerTopic:    get("STREAMER_TOPIC", "HIHUStreamerSync"),
 		StreamerGroupID:  int64(atoi(get("STREAMER_GROUP_ID", "857517367"), 857517367)),
+		PanelSecret:      get("STREAMER_PANEL_SECRET", ""),
+		StreamerGuild:    get("STREAMER_ACCESS_GUILD", "1477664322237759500"),
 		StreamerUniverse: get("STREAMER_UNIVERSE", "10778510408"),
 		SummitStore:      get("SUMMIT_STORE", "SkyfallSummits_v1"),
 		DiscordCategory:  get("DISCORD_CATEGORY", "Stream"),

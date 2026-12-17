@@ -91,6 +91,7 @@ func newBot(cfg *config.Config, svc *streamers.Service, logger *log.Logger) (*Bo
 	if err := b.loadState(); err != nil {
 		return nil, err
 	}
+	svc.PanelEnabled = b.PanelEnabled
 	return b, nil
 }
 
@@ -272,6 +273,13 @@ func (b *Bot) setup() error {
 	return b.refreshPanels()
 }
 
+func (b *Bot) claimID(id string) string {
+	if b.localGuild != "" {
+		return "local:" + id
+	}
+	return id
+}
+
 func (b *Bot) panel(live string) *discordgo.MessageSend {
 	intro := "Streamer dapat fitur khusus di Mount HIHU: interaksi penonton dan title **STREAMER**."
 	if live != "" {
@@ -282,7 +290,7 @@ func (b *Bot) panel(live string) *discordgo.MessageSend {
 		"Akun Roblox sudah join komunitas **Eclipse Ascenders**",
 	}
 	if min := b.svc.Settings.Get().MinSummits; min > 0 {
-		rules = append(rules, fmt.Sprintf("Sudah mencapai minimal **%d summit** di Mount HIHU", min))
+		rules = append(rules, fmt.Sprintf("Mulai **%d summit**, pendaftaran diterima otomatis jika semua pemeriksaan lolos. Di bawah itu, admin akan meninjau pendaftaranmu.", min))
 	}
 	rules = append(rules, "Punya akun TikTok (tidak private)", "Sudah ada di server Discord ini")
 	list := ""
@@ -294,12 +302,12 @@ func (b *Bot) panel(live string) *discordgo.MessageSend {
 			Title: "Daftar streamer Mount HIHU",
 			Description: intro + "\n\n" +
 				"**Syarat**\n" + list + "\n" +
-				"Klik **Daftar streamer**, isi username Roblox dan TikTok. Admin akan mengecek lalu menyetujui. Hasilnya dikirim lewat DM.\n" +
-				"Sudah punya role streamer di game? Daftar di sini juga, pendaftaranmu bisa diterima otomatis.",
+				"Klik **Daftar streamer**, isi username Roblox dan TikTok. Jika perlu pemeriksaan admin, hasilnya dikirim lewat DM.\n" +
+				"Aturan yang sama berlaku untuk streamer lama.",
 			Color: colorRed,
 		}},
 		Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-			discordgo.Button{Label: "Daftar streamer", Style: discordgo.PrimaryButton, CustomID: idRegister},
+			discordgo.Button{Label: "Daftar streamer", Style: discordgo.PrimaryButton, CustomID: b.claimID(idRegister)},
 			discordgo.Button{Label: "Komunitas Roblox", Style: discordgo.LinkButton, URL: group},
 		}}},
 	}
@@ -312,6 +320,9 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 		return
 	}
 	apps := b.Apps(i.GuildID)
+	if b.panelInteraction(i, apps.Panel) {
+		return
+	}
 	if b.helpInteraction(i, apps.Help) {
 		return
 	}
@@ -320,22 +331,26 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 	}
 	switch i.Type {
 	case discordgo.InteractionMessageComponent:
-		if i.Message != nil && i.Message.ID == apps.MessageID && i.MessageComponentData().CustomID == idRegister {
+		if i.Message != nil && i.Message.ID == apps.MessageID && i.MessageComponentData().CustomID == b.claimID(idRegister) {
 			b.openForm(i)
 		}
 	case discordgo.InteractionModalSubmit:
-		if i.ModalSubmitData().CustomID == idForm {
+		if i.ModalSubmitData().CustomID == b.claimID(idForm) {
 			b.submitForm(i)
 		}
 	}
 }
 
 func (b *Bot) openForm(i *discordgo.InteractionCreate) {
+	title := "Daftar streamer"
+	if b.localGuild != "" {
+		title += " (lokal)"
+	}
 	err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseModal,
 		Data: &discordgo.InteractionResponseData{
-			CustomID: idForm,
-			Title:    "Daftar streamer",
+			CustomID: b.claimID(idForm),
+			Title:    title,
 			Components: []discordgo.MessageComponent{
 				discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.TextInput{
 					CustomID: idRoblox, Label: "Username Roblox", Style: discordgo.TextInputShort,
@@ -385,7 +400,13 @@ func (b *Bot) submitForm(i *discordgo.InteractionCreate) {
 
 	var embed *discordgo.MessageEmbed
 	comps := []discordgo.MessageComponent{}
-	if len(res.Problems) > 0 {
+	if res.AlreadyActive {
+		embed = &discordgo.MessageEmbed{
+			Title:       "Kamu sudah terdaftar sebagai streamer",
+			Description: "Kamu tidak perlu daftar lagi." + b.registrationPanelHint(i.GuildID, true),
+			Color:       colorOK,
+		}
+	} else if len(res.Problems) > 0 {
 		embed = &discordgo.MessageEmbed{
 			Title:       "Pendaftaran belum bisa dikirim",
 			Description: "- " + strings.Join(res.Problems, "\n- "),
@@ -413,9 +434,13 @@ func (b *Bot) submitForm(i *discordgo.InteractionCreate) {
 			embed.Thumbnail = &discordgo.MessageEmbedThumbnail{URL: r.Headshot}
 		}
 		if res.AutoRole != "" {
-			// already a streamer in the game: accepted at once, no admin needed
 			embed.Title = "Pendaftaran diterima"
-			embed.Description = fmt.Sprintf("Kamu sudah punya role **%s** di Mount HIHU, jadi pendaftaranmu langsung diterima.", streamers.Roles[res.AutoRole])
+			embed.Description = fmt.Sprintf("Semua pemeriksaan lolos. Pendaftaranmu sebagai **%s** di Mount HIHU diterima otomatis.", streamers.Roles[res.AutoRole])
+			if (i.GuildID == b.cfg.StreamerGuild || b.PanelEnabled(i.GuildID)) && b.localGuild == "" {
+				if err := b.GrantVerified(ctx, i.GuildID, i.Member.User.ID, "discord:auto"); err != nil {
+					embed.Description += "\nVerified Streamer belum terpasang. Hubungi admin untuk akses panel."
+				}
+			}
 			if live := b.Apps(i.GuildID).Live.active(); live != "" {
 				embed.Description += "\nLive TikTok diumumkan di <#" + live + ">."
 			}
@@ -424,6 +449,7 @@ func (b *Bot) submitForm(i *discordgo.InteractionCreate) {
 			embed.Color = colorWarn // sent, but the admin has to look at something by hand
 			embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: "Catatan", Value: strings.Join(res.Warnings, "\n")})
 		}
+		embed.Description += b.registrationPanelHint(i.GuildID, res.AutoRole != "")
 	}
 	empty := ""
 	if _, err := b.s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &empty, Embeds: &[]*discordgo.MessageEmbed{embed}, Components: &comps}); err != nil {
@@ -446,17 +472,20 @@ func (b *Bot) onMemberRemove(_ *discordgo.Session, m *discordgo.GuildMemberRemov
 			go func(id int64) {
 				ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 				defer cancel()
-				b.svc.Recheck(ctx, u, id, false)
+				if err := b.svc.SyncMembership(ctx, u, id); err != nil {
+					b.logger.Printf("streamer leave %d: %v", id, err)
+				}
 			}(r.UserID)
 		}
 	}
 }
 
 // dm sends the result as a coloured box: green = approved, red = rejected.
-func (b *Bot) dm(discordID string, ok bool, title, text string) {
+func (b *Bot) dm(guild, discordID string, ok bool, title, text string) {
 	color := colorFail
 	if ok {
 		color = colorOK
+		text += b.registrationPanelHint(guild, true)
 	}
 	ch, err := b.s.UserChannelCreate(discordID)
 	if err == nil {

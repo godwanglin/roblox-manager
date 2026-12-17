@@ -13,9 +13,11 @@ import (
 	"hihu-dashboard/internal/opencloud"
 )
 
+const AutoSummitFloor = 100
+
 // Settings the admin changes on the Streamer page (live, no restart).
 type Settings struct {
-	MinSummits int       `json:"minSummits"` // 0 = no summit requirement
+	MinSummits int       `json:"minSummits"` // Discord automatic approval threshold
 	UpdatedAt  time.Time `json:"updatedAt,omitempty"`
 }
 
@@ -35,6 +37,7 @@ func OpenSettings(dataDir string) (*SettingsStore, error) {
 	} else if !os.IsNotExist(err) {
 		return nil, err
 	}
+	s.v.MinSummits = max(AutoSummitFloor, s.v.MinSummits)
 	return s, nil
 }
 

@@ -13,20 +13,32 @@ import (
 
 // SubmitResult is what the bot shows the player (only they see it).
 type SubmitResult struct {
-	Request  *Request
-	Check    CheckResult
-	Problems []string // why it was not accepted (empty when accepted)
-	Warnings []string // accepted, but the admin will look at these
-	AutoRole string   // set when the player already had this role in the game: approved at once
+	AlreadyActive bool // existing approval, no new request
+	Request       *Request
+	Check         CheckResult
+	Problems      []string // why it was not accepted (empty when accepted)
+	Warnings      []string // accepted, but the admin will look at these
+	AutoRole      string   // role granted after successful automatic approval
 }
 
-// SubmitFromDiscord validates a self-registration from the claim channel and queues it
-// for an admin. The Discord account is the one that clicked, so it can't be faked.
+func canAutoApprove(chk CheckResult, queueOnly bool) bool {
+	return !queueOnly && chk.OK && chk.Roblox.OK && chk.Group.OK && chk.Discord.OK &&
+		chk.TikTok.OK && chk.TikTok.Status == TikTokOK && chk.Summit.Error == "" &&
+		chk.Summit.Count >= int64(max(AutoSummitFloor, chk.Summit.Min)) &&
+		(chk.Existing == nil || chk.Existing.Role == "")
+}
+
+// SubmitFromDiscord queues valid applications before attempting automatic approval.
 func (s *Service) SubmitFromDiscord(ctx context.Context, guildID, discordID, roblox, tiktok string) SubmitResult {
 	u := s.Universe()
 	var res SubmitResult
 	for _, r := range s.Store.List(u) {
 		if r.Role != "" && r.Discord.ID == discordID {
+			for _, grant := range s.panelGrants() {
+				if discordID != "" && grant.Guild == guildID && grant.Discord == discordID {
+					return SubmitResult{AlreadyActive: true}
+				}
+			}
 			res.Problems = append(res.Problems, fmt.Sprintf("Akun Discord kamu sudah terdaftar sebagai streamer (Roblox @%s).", r.Name))
 			return res
 		}
@@ -53,17 +65,10 @@ func (s *Service) SubmitFromDiscord(ctx context.Context, guildID, discordID, rob
 	if !chk.Discord.OK {
 		res.Problems = append(res.Problems, "Akun Discord kamu tidak terbaca sebagai member server ini, coba lagi sebentar.")
 	}
-	// streamers that already have a role in the game are exempt (accepted automatically below)
-	legacyRole := ""
-	if chk.Roblox.OK {
-		legacyRole = s.gameRole(ctx, u, chk.Roblox.User.ID)
-	}
-	if chk.Roblox.OK && legacyRole == "" && !chk.Summit.OK {
-		if chk.Summit.Error != "" {
-			res.Problems = append(res.Problems, "Gagal mengecek jumlah summit kamu, coba lagi sebentar.")
-		} else {
-			res.Problems = append(res.Problems, fmt.Sprintf("Summit kamu baru **%d**, minimal **%d** summit. Main lagi lalu daftar ulang.", chk.Summit.Count, chk.Summit.Min))
-		}
+	if chk.Summit.Error != "" {
+		res.Warnings = append(res.Warnings, "Jumlah summit belum bisa dicek. Admin akan memeriksa pengajuanmu.")
+	} else if !chk.Summit.OK {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("Kamu punya %d summit. Di bawah %d summit, pengajuan diperiksa admin.", chk.Summit.Count, chk.Summit.Min))
 	}
 	if chk.Existing != nil && chk.Existing.Role != "" {
 		res.Problems = append(res.Problems, fmt.Sprintf("Akun Roblox @%s sudah terdaftar sebagai streamer.", chk.Existing.Name))
@@ -86,15 +91,13 @@ func (s *Service) SubmitFromDiscord(ctx context.Context, guildID, discordID, rob
 	s.logger.Printf("streamer request %s: %s (%d) via Discord @%s", req.ID, user.Name, user.ID, du.Username)
 	res.Request = &req
 
-	// already a streamer in the game (role from the in-game panel): accepted at once
-	if role := legacyRole; role != "" && !s.QueueOnly {
-		if _, err := s.approve(ctx, u, req.ID, role, "discord:auto", false); err == nil {
-			s.Requests.MarkAuto(u, req.ID)
-			res.AutoRole = role
+	if canAutoApprove(chk, s.QueueOnly) {
+		if rec, err := s.approve(ctx, u, req.ID, "Streamers", "discord:auto", true); err == nil {
+			res.AutoRole = rec.Role
 			if r, ok := s.Requests.Get(u, req.ID); ok {
 				res.Request = &r
 			}
-			s.logger.Printf("streamer request %s auto-approved (%s already %s in game)", req.ID, user.Name, role)
+			s.logger.Printf("streamer request %s auto-approved (%s, %s)", req.ID, user.Name, rec.Role)
 		} else {
 			s.logger.Printf("streamer request %s auto-approve failed, left for an admin: %v", req.ID, err)
 		}
@@ -105,10 +108,10 @@ func (s *Service) SubmitFromDiscord(ctx context.Context, guildID, discordID, rob
 // Approve registers the request's accounts (all checks run again) with the chosen role.
 // The admin approving counts as the manual TikTok check.
 func (s *Service) Approve(ctx context.Context, u, id, role, remote string) (Record, error) {
-	return s.approve(ctx, u, id, role, remote, true)
+	return s.approve(ctx, u, id, role, remote, false)
 }
 
-func (s *Service) approve(ctx context.Context, u, id, role, remote string, notify bool) (Record, error) {
+func (s *Service) approve(ctx context.Context, u, id, role, remote string, automatic bool) (Record, error) {
 	req, ok := s.Requests.Get(u, id)
 	if !ok {
 		return Record{}, errors.New("permintaan tidak ditemukan")
@@ -119,10 +122,10 @@ func (s *Service) approve(ctx context.Context, u, id, role, remote string, notif
 	if role == "" {
 		role = "Streamers"
 	}
-	res, _ := s.Register(ctx, u, Input{
-		GuildID: req.GuildID, Roblox: strconv.FormatInt(req.UserID, 10), TikTok: req.TikTok, Discord: req.DiscordID, Role: role,
-		TikTokManual: true, Note: "Daftar sendiri lewat Discord",
-	}, remote)
+	res, _ := s.register(ctx, u, Input{
+		claimedAt: req.CreatedAt, GuildID: req.GuildID, Roblox: strconv.FormatInt(req.UserID, 10), TikTok: req.TikTok, Discord: req.DiscordID, Role: role,
+		TikTokManual: !automatic, Note: "Daftar sendiri lewat Discord",
+	}, remote, automatic)
 	if res.Record == nil {
 		msg := res.Error
 		if len(res.Check.Problems) > 0 {
@@ -130,13 +133,15 @@ func (s *Service) approve(ctx context.Context, u, id, role, remote string, notif
 		}
 		return Record{}, errors.New(msg)
 	}
-	if _, err := s.Requests.Decide(u, id, ReqApproved, role, ""); err != nil {
+	role = res.Record.Role
+	if _, err := s.Requests.Decide(u, id, ReqApproved, role, "", automatic); err != nil {
 		s.logger.Printf("request %s decide: %v", id, err)
 		return Record{}, errors.New("Registrasi tersimpan tetapi status persetujuan gagal disimpan. Periksa data sebelum melanjutkan.")
 	}
+	s.panelChanged()
 	s.auditReq("streamer.request.approve", u, req, remote, role)
-	if notify && s.Notify != nil {
-		go s.Notify(req.DiscordID, true, "Pendaftaran streamer diterima",
+	if !automatic && s.Notify != nil {
+		go s.Notify(req.GuildID, req.DiscordID, true, "Pendaftaran streamer diterima",
 			fmt.Sprintf("Akun Roblox **@%s** sekarang punya role **%s** di Mount HIHU.\nKalau sedang di dalam game, fiturnya langsung aktif; kalau tidak, aktif saat kamu masuk.", req.Name, Roles[role]))
 	}
 	return *res.Record, nil
@@ -147,7 +152,7 @@ func (s *Service) Reject(u, id, reason, remote string) (Request, error) {
 	if len(reason) > 300 {
 		reason = reason[:300]
 	}
-	req, err := s.Requests.Decide(u, id, ReqRejected, "", reason)
+	req, err := s.Requests.Decide(u, id, ReqRejected, "", reason, false)
 	if err != nil {
 		return req, err
 	}
@@ -158,7 +163,7 @@ func (s *Service) Reject(u, id, reason, remote string) (Request, error) {
 			text += "\n\n**Alasan:** " + reason
 		}
 		text += "\n\nKamu bisa daftar lagi lewat channel klaim streamer."
-		go s.Notify(req.DiscordID, false, "Pendaftaran streamer ditolak", text)
+		go s.Notify(req.GuildID, req.DiscordID, false, "Pendaftaran streamer ditolak", text)
 	}
 	return req, nil
 }

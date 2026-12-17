@@ -7,6 +7,15 @@ import (
 	"hihu-dashboard/internal/streamers"
 )
 
+func TestClaimInteractionScope(t *testing.T) {
+	production, local := &Bot{}, &Bot{localGuild: other}
+	for _, id := range []string{idRegister, idForm} {
+		if production.claimID(id) != id || local.claimID(id) == production.claimID(id) {
+			t.Fatal("claim interaction must be isolated from production")
+		}
+	}
+}
+
 func TestLocalGatewayScope(t *testing.T) {
 	b, writes := testBot(t)
 	b.localGuild = other

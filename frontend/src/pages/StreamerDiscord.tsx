@@ -241,14 +241,14 @@ export function RequirementCard() {
 
   const cur = st.data?.minSummits ?? 0;
   const n = Number(val);
-  const valid = val.trim() !== "" && Number.isInteger(n) && n >= 0 && n <= 1000000;
+  const valid = val.trim() !== "" && Number.isInteger(n) && n >= 100 && n <= 1000000;
   const changed = valid && n !== cur;
 
   const save = async () => {
     if (!changed) return;
     const ok = await confirm({
-      title: n ? `Minimal ${n} summit?` : "Hapus syarat summit?",
-      body: <p>Berlaku langsung untuk pendaftaran baru lewat Discord. Semua panel registrasi yang aktif ikut diperbarui. Streamer lama dan pendaftaran dari dashboard tidak terpengaruh.</p>,
+      title: `Setujui otomatis mulai ${n} summit?`,
+      body: <p>Berlaku langsung untuk pendaftaran baru lewat Discord. Semua panel registrasi yang aktif ikut diperbarui. Di bawah batas ini, admin memeriksa pengajuan termasuk dari streamer lama.</p>,
       confirmLabel: "Simpan",
     });
     if (!ok) return;
@@ -256,7 +256,7 @@ export function RequirementCard() {
     try {
       const v = await api<StreamerSettings>("/streamers/settings", { method: "PUT", body: { minSummits: n }, confirm: true });
       st.setData(v);
-      toast(n ? `Minimal summit sekarang ${n}.` : "Syarat summit dihapus.");
+      toast(`Persetujuan otomatis mulai ${n} summit.`);
     } catch (e) {
       toast((e as Error).message, "danger");
     } finally {
@@ -270,12 +270,12 @@ export function RequirementCard() {
       <div className="flex min-w-[min(100%,16rem)] flex-1 items-center gap-3">
         <span className="grid size-8 shrink-0 place-items-center rounded-control bg-surface-2"><Mountain className="size-4" {...ICON} /></span>
         <div className="min-w-0">
-          <p className="text-fg">Minimal summit untuk daftar lewat Discord</p>
-          <p className="text-[12.5px] text-fg-subtle">{cur ? `Sekarang ${cur} summit.` : "Belum ada syarat summit."} Streamer lama tetap diterima otomatis.</p>
+          <p className="text-fg">Persetujuan otomatis lewat Discord</p>
+          <p className="text-[12.5px] text-fg-subtle">Mulai {cur || 100} summit jika semua pemeriksaan lolos. Pengajuan lain yang memenuhi syarat dasar masuk antrean admin.</p>
         </div>
       </div>
       <div className="flex items-center gap-2">
-        <input className="input h-9 w-28" type="number" min={0} step={1} inputMode="numeric" aria-label="Minimal summit" value={val}
+        <input className="input h-9 w-28" type="number" min={100} max={1000000} step={1} inputMode="numeric" aria-label="Summit untuk persetujuan otomatis" value={val}
           onChange={(e) => setVal(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} disabled={st.loading} />
         <button className="btn btn-primary btn-sm" disabled={!changed || saving} onClick={save}>{saving ? <Spinner /> : <Save className="size-4" {...ICON} />}Simpan</button>
       </div>

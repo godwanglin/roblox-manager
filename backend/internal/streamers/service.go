@@ -20,21 +20,23 @@ import (
 )
 
 type Service struct {
-	Store  *Store
-	cfg    *config.Config
-	oc     *opencloud.Client
-	web    *robloxweb.Client
-	Bot    *discord.Bot
-	audit  *audit.Log
-	logger *log.Logger
-	hc     *http.Client
-	busy   sync.Map // "u/id" -> struct{}: one write per streamer at a time
+	PanelEnabled func(string) bool
+	Store        *Store
+	cfg          *config.Config
+	oc           *opencloud.Client
+	web          *robloxweb.Client
+	Bot          *discord.Bot
+	audit        *audit.Log
+	logger       *log.Logger
+	hc           *http.Client
+	panelChanges chan struct{}
+	busy         sync.Map // "u/id" -> struct{}: one write per streamer at a time
 
 	Requests  *RequestStore
 	QueueOnly bool // Local gateway must not grant roles in the live game.
 	Settings  *SettingsStore
 	// Notify tells a Discord user the outcome of their request (set by the bot; may be nil)
-	Notify func(discordID string, ok bool, title, text string)
+	Notify func(guild, discordID string, ok bool, title, text string)
 	// BotStatus reports the Discord bot connection / channels (set by the bot; may be nil)
 	BotStatus func() any
 	// BotSetup re-runs the bot's channel setup (after the bot got new permissions)
@@ -42,7 +44,7 @@ type Service struct {
 }
 
 func NewService(st *Store, rq *RequestStore, set *SettingsStore, cfg *config.Config, oc *opencloud.Client, web *robloxweb.Client, bot *discord.Bot, al *audit.Log, logger *log.Logger) *Service {
-	return &Service{Store: st, Requests: rq, Settings: set, cfg: cfg, oc: oc, web: web, Bot: bot, audit: al, logger: logger, hc: &http.Client{Timeout: 15 * time.Second}}
+	return &Service{panelChanges: make(chan struct{}, 1), Store: st, Requests: rq, Settings: set, cfg: cfg, oc: oc, web: web, Bot: bot, audit: al, logger: logger, hc: &http.Client{Timeout: 15 * time.Second}}
 }
 
 // HTTP is the client used for TikTok calls (shared with the bot's live watcher).
@@ -54,6 +56,7 @@ func (s *Service) Universe() string { return s.cfg.StreamerUniverse }
 // ---------------------------------------------------------------- validation
 
 type Input struct {
+	claimedAt    time.Time
 	GuildID      string `json:"-"`       // Set only for a verified gateway interaction.
 	Roblox       string `json:"roblox"`  // username or user ID
 	TikTok       string `json:"tiktok"`  // username, @username or profile link
@@ -282,10 +285,16 @@ func (s *Service) writeGame(ctx context.Context, u string, id int64, name, role,
 	key := strconv.FormatInt(id, 10)
 	val, _ := json.Marshal(gameRecord{Role: role, Name: name, Source: "Dashboard", By: "dashboard", At: time.Now().Unix()})
 	var before json.RawMessage
+	var etag string
 	if e, err := s.oc.GetEntry(ctx, u, s.cfg.StreamerStore, "global", key, ""); err == nil {
+		if remote == leaveSource {
+			etag = e.Etag
+		}
 		before, _ = json.Marshal(e)
+	} else if remote == leaveSource && !opencloud.IsNotFound(err) {
+		return GameState{}, err
 	}
-	_, err := s.oc.PutEntry(ctx, u, s.cfg.StreamerStore, "global", key, opencloud.EntryWrite{Value: val, Users: []string{"users/" + key}}, "")
+	_, err := s.oc.PutEntry(ctx, u, s.cfg.StreamerStore, "global", key, opencloud.EntryWrite{Value: val, Users: []string{"users/" + key}}, etag)
 	s.audit.Write(audit.Event{Action: "streamer.role", Universe: u, Target: s.cfg.StreamerStore + "/global/" + key,
 		Detail: map[string]any{"role": role, "name": name}, Before: before, OK: err == nil, Error: errStr(err), Remote: remote})
 	if err != nil {
@@ -310,7 +319,9 @@ func (s *Service) readGame(ctx context.Context, u string, id int64) (GameState, 
 		return GameState{}, err
 	}
 	var g gameRecord
-	json.Unmarshal(e.Value, &g)
+	if err := json.Unmarshal(e.Value, &g); err != nil {
+		return GameState{}, errors.New("data role game tidak valid")
+	}
 	gs := GameState{Role: g.Role, Source: g.Source, Live: true}
 	if g.At > 0 {
 		gs.At = time.Unix(g.At, 0).UTC()
@@ -338,6 +349,10 @@ type RegisterResult struct {
 
 // Register re-runs every check (never trusts the browser), then writes the game role + local record.
 func (s *Service) Register(ctx context.Context, u string, in Input, remote string) (RegisterResult, int) {
+	return s.register(ctx, u, in, remote, false)
+}
+
+func (s *Service) register(ctx context.Context, u string, in Input, remote string, automatic bool) (RegisterResult, int) {
 	if _, ok := Roles[in.Role]; !ok {
 		return RegisterResult{Error: "Role harus Streamers atau ContentCreators"}, http.StatusBadRequest
 	}
@@ -352,6 +367,32 @@ func (s *Service) Register(ctx context.Context, u string, in Input, remote strin
 	}
 	defer unlock()
 
+	if in.GuildID == s.cfg.StreamerGuild && !in.claimedAt.IsZero() && chk.Discord.JoinedAt != nil && chk.Discord.JoinedAt.After(in.claimedAt) {
+		return RegisterResult{Check: chk, Error: "Keanggotaan Discord berubah. Silakan klaim ulang."}, http.StatusConflict
+	}
+	if previous, ok := s.Store.Get(u, user.ID); ok && previous.Discord.ReclaimRequired {
+		if !previous.acceptsReclaim(in, chk.Discord, automatic) {
+			return RegisterResult{Check: chk, Error: "Tunggu pencabutan selesai dan klaim ulang dari server asal"}, http.StatusConflict
+		}
+	}
+	if automatic {
+		chk.Summit.Min = s.Settings.Get().MinSummits
+		if !canAutoApprove(chk, s.QueueOnly) {
+			return RegisterResult{Check: chk, Error: "Perlu pemeriksaan admin"}, http.StatusUnprocessableEntity
+		}
+		for _, r := range s.Store.List(u) {
+			if r.Role != "" && (r.UserID == user.ID || r.Discord.ID == in.Discord || strings.EqualFold(r.TikTok.Username, chk.TikTok.Username)) {
+				return RegisterResult{Check: chk, Error: "Akun sudah terhubung"}, http.StatusConflict
+			}
+		}
+		current, err := s.readGame(ctx, u, user.ID)
+		if err != nil || (current.Role != "" && Roles[current.Role] == "") {
+			return RegisterResult{Check: chk, Error: "Role game perlu diperiksa admin"}, http.StatusConflict
+		}
+		if current.Role != "" {
+			in.Role = current.Role
+		}
+	}
 	gs, err := s.writeGame(ctx, u, user.ID, user.Name, in.Role, remote)
 	if err != nil {
 		return RegisterResult{Check: chk, Error: "Gagal menulis data store game: " + shortErr(err)}, http.StatusBadGateway
@@ -396,10 +437,18 @@ func (s *Service) SetRole(ctx context.Context, u string, id int64, role, remote 
 		return Record{}, err
 	}
 	defer unlock()
+	rec, ok = s.Store.Get(u, id)
+	if !ok {
+		return Record{}, errors.New("streamer tidak terdaftar")
+	}
+	if rec.Discord.ReclaimRequired && role != "" {
+		return Record{}, errors.New("anggota harus klaim ulang melalui Discord")
+	}
 	gs, err := s.writeGame(ctx, u, id, rec.Name, role, remote)
 	if err != nil {
 		return Record{}, fmt.Errorf("gagal menulis data store game: %s", shortErr(err))
 	}
+	defer s.panelChanged()
 	return s.Store.Update(u, id, func(r *Record, _ bool) {
 		r.Role, r.Game = role, gs
 		if role == "" {
@@ -426,144 +475,8 @@ func (s *Service) Remove(ctx context.Context, u string, id int64, remote string)
 	}
 	b, _ := json.Marshal(rec)
 	s.audit.Write(audit.Event{Action: "streamer.remove", Universe: u, Target: strconv.FormatInt(id, 10), Before: b, OK: true, Remote: remote})
+	defer s.panelChanged()
 	return s.Store.Delete(u, id)
-}
-
-// Recheck refreshes community, Discord, TikTok and the game's data store for one streamer.
-func (s *Service) Recheck(ctx context.Context, u string, id int64, withTikTok bool) (Record, error) {
-	rec, ok := s.Store.Get(u, id)
-	if !ok {
-		return Record{}, errors.New("streamer tidak terdaftar")
-	}
-	s.refresh(ctx, u, rec, withTikTok, true)
-	rec, _ = s.Store.Get(u, id)
-	return rec, nil
-}
-
-// refresh = one tracker pass for one streamer; changes are written to the history.
-func (s *Service) refresh(ctx context.Context, u string, rec Record, withTikTok, withGame bool) {
-	now := time.Now().UTC()
-	var gr *robloxweb.GroupRole
-	gErr := ""
-	if g, err := s.web.GroupRoleOf(ctx, rec.UserID, s.cfg.StreamerGroupID); err == nil {
-		gr = g
-	} else {
-		gErr = shortErr(err)
-	}
-	var mem *discord.Member
-	dErr, dChecked, dGuild := "", false, ""
-	if s.Bot.Configured() && rec.Discord.ID != "" {
-		m, guild, err := s.findMember(ctx, rec.Discord.ID, rec.Discord.GuildID)
-		if err != nil {
-			dErr = shortErr(err)
-		} else {
-			mem, dChecked, dGuild = m, true, guild
-		}
-	}
-	var tt *TikTokResult
-	if withTikTok && rec.TikTok.Status != TikTokManual {
-		r := CheckTikTok(ctx, s.hc, rec.TikTok.Username)
-		tt = &r
-	}
-	var gs *GameState
-	if withGame {
-		if g, err := s.readGame(ctx, u, rec.UserID); err == nil {
-			gs = &g
-		}
-	}
-
-	s.Store.Update(u, rec.UserID, func(r *Record, _ bool) {
-		if gr != nil {
-			if r.Group.Member && !gr.Member {
-				r.Log("group", "Keluar dari komunitas Roblox")
-				s.logger.Printf("streamer %s (%d) left the Roblox community", r.Name, r.UserID)
-			} else if !r.Group.Member && gr.Member {
-				r.Log("group", "Join komunitas Roblox lagi")
-			}
-			r.Group = GroupState{Member: gr.Member, Role: gr.Role, Rank: gr.Rank, CheckedAt: now}
-		} else {
-			r.Group.Error = gErr
-		}
-		if dChecked {
-			in := mem != nil
-			switch {
-			case r.Discord.InServer && !in:
-				t := now
-				r.Discord.LeftAt = &t
-				r.Log("discord", "Keluar dari server Discord")
-				s.logger.Printf("streamer %s (%d) left the Discord server", r.Name, r.UserID)
-			case !r.Discord.InServer && in:
-				r.Discord.LeftAt = nil
-				r.Log("discord", "Join server Discord lagi")
-			}
-			r.Discord.InServer = in
-			if mem != nil {
-				r.Discord.GuildID = dGuild
-				r.Discord.Username, r.Discord.GlobalName, r.Discord.JoinedAt = mem.User.Username, mem.User.GlobalName, mem.JoinedAt
-				r.Discord.Avatar = discord.AvatarURL(mem.User)
-			}
-			r.Discord.CheckedAt, r.Discord.Error = now, ""
-		} else if dErr != "" {
-			r.Discord.Error = dErr
-		}
-		if tt != nil && tt.Status != TikTokUnknown {
-			if r.TikTok.Status == TikTokOK && tt.Status == TikTokNotFound {
-				r.Log("tiktok", "Akun TikTok tidak ditemukan lagi")
-			}
-			r.TikTok.Status, r.TikTok.CheckedAt = tt.Status, now
-			if tt.Nickname != "" {
-				r.TikTok.Nickname = tt.Nickname
-			}
-		}
-		if gs != nil {
-			if gs.Role != r.Role && gs.Source == "Panel" {
-				r.Log("game", "Role diubah dari panel game: "+roleText(gs.Role))
-				r.Role = gs.Role
-			}
-			live := r.Game.Live
-			r.Game = *gs
-			r.Game.Live = live
-		}
-	})
-}
-
-// Track re-checks community + Discord for every streamer, every TrackInterval
-// (TikTok + game data store once a day, they are slower / cost data store budget).
-func (s *Service) Track(ctx context.Context) {
-	if s.cfg.TrackInterval <= 0 {
-		return
-	}
-	s.logger.Printf("streamer tracker: every %s (discord bot configured: %v)", s.cfg.TrackInterval, s.Bot.Configured())
-	t := time.NewTicker(s.cfg.TrackInterval)
-	defer t.Stop()
-	lastDeep := time.Now()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-		deep := time.Since(lastDeep) > 24*time.Hour
-		if deep {
-			lastDeep = time.Now()
-		}
-		for u, ids := range s.Store.All() {
-			for _, id := range ids {
-				rec, ok := s.Store.Get(u, id)
-				if !ok {
-					continue
-				}
-				c, cancel := context.WithTimeout(ctx, 60*time.Second)
-				s.refresh(c, u, rec, deep, deep)
-				cancel()
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(500 * time.Millisecond):
-				}
-			}
-		}
-	}
 }
 
 func roleText(r string) string {

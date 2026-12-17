@@ -105,7 +105,9 @@ All routes are under `/api` and use JSON. `{u}` is the universe ID. Entry keys a
 
 Open `/discord` to select a server, copy the invite link, preview Unicode emoji names and create channels.
 
-Creating Verified Streamer through member-roles saves its ID in that installation's guild settings. Get Roles excludes this role. Manual streamer approvals grant it in the registration guild after the decision is saved. Grant failures return a warning. Local Discord preview only queues registrations. Automatic approvals and existing records do not grant the role.
+Discord streamer applications use `minSummits` as the automatic approval threshold (minimum 100, including older settings below 100). Lower counts and inconclusive summit or TikTok checks go to admin review. Automatic approval rechecks eligibility, keeps an existing supported game role or grants Streamers. Public profile checks do not prove account ownership.
+
+Creating Verified Streamer through member-roles saves its ID in that installation's guild settings. Get Roles excludes this role. Manual streamer approvals grant it in the registration guild after the decision is saved. Grant failures return a warning. Local Discord preview only queues registrations. Automatic approvals also grant it in STREAMER_ACCESS_GUILD. Existing records do not receive a retroactive role grant.
 The dashboard can manage channels across all servers that grant the bot access. Only share dashboard access with trusted admins.
 The visible page refreshes memberships every 15 seconds and on focus. The browser remembers the selected server.
 Invitations require approval in Discord. Open `/discord/apps` to link registration, TikTok notifications, welcome and goodbye independently.
@@ -125,7 +127,11 @@ The channel-management invite alone may not grant all these permissions.
 Links persist by guild and channel ID in `data/discord_state.json`. There is no primary guild: every server
 is configured on its own in Discord Apps. Pausing keeps the destination.
 Unlinking never deletes a channel. Old registration panels are retired when moved or disabled.
-Discord membership checks start with the registration guild, then search every guild the bot joined.
+Membership checks stay in the recorded guild. Only unbound records use the cross-server lookup.
+For the streamer universe, leaving the configured STREAMER_ACCESS_GUILD (Eclipse Ascenders by default)
+suspends new LIVE announcements and revokes the game role. The gateway and tracker verify membership
+via Discord REST. A newer join time also identifies a missed departure. Rejoining requires a fresh
+Discord claim. Discord errors never count as departures. Failed game writes retry on the next check.
 All linked guilds share the configured streamer universe. Each enabled live destination receives future
 sessions from that registry. Local preview reads local state, which can differ from the VPS.
 
@@ -150,6 +156,16 @@ explicit view grants for other members and roles. Administrators bypass channel 
 Eclipse Warden retains panel access. Resetting access replaces custom rules with the target category's
 rules or clears them at server level. Renaming alone keeps existing rules. Editing permissions requires Manage Roles.
 Use the category menu to add a channel. Production writes require confirmation and are audited.
+
+### Streamer Panel login
+
+Production only. Configure the same dedicated random `STREAMER_PANEL_SECRET` (at least 32 random bytes encoded as hex) on both backends. Never expose it to the web bundle or reuse a Discord token. Only one dashboard should publish access. Without this setting the integration stays off. Run both backends in the same network namespace. Warden calls only `http://127.0.0.1:18787` for sync and ticket issuance, with no public fallback. StreamerPanel binds this dedicated listener only when its secret is configured. Do not proxy or expose port 18787. The web listener returns 404 for `/api/warden/*`. The browser uses https://streamer.devnuby.id for login and `POST /api/auth/discord` for redemption.
+
+In Discord Apps, configure Streamer Panel separately for each server. Choose a login channel, a member role or server administrators, the `/panel` switch and a 30–300 second lifetime (default 60). Channel visibility is managed separately. Login hints use the active registration channel of the same guild. Pausing or unlinking disables login and revokes managed sessions at the next sync. Existing manually posted cards need to be connected once. Sync reuses the saved message or looks for a Warden login button in the last 50 messages of the chosen channel.
+
+The production worker pushes the approved active roster for enabled panel guilds to `POST /api/warden/sync` on changes and every minute. This is a full list, including eligible previous approvals. Removed claims invalidate managed sessions. The panel denies managed sessions after five minutes without updates. Existing standalone logins are not adopted. Resolve username, Roblox ID or TikTok conflicts manually. A public username check does not establish account ownership.
+
+The guild command `/panel` and button `streamer:panel:v1` require the configured Verified Streamer role and a valid registration. Both use private Discord responses. The server requests a single-use ticket with the configured lifetime from `POST /api/warden/ticket`. Opening the link and confirming on the website redeems it via `POST /api/auth/discord`. Do not log ticket values, cookies or authorization headers.
 
 ### Eclipse Music player
 

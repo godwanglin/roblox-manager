@@ -40,7 +40,7 @@ type Request struct {
 	DecidedAt *time.Time `json:"decidedAt,omitempty"`
 	Role      string     `json:"role,omitempty"`   // role given on approval
 	Reason    string     `json:"reason,omitempty"` // rejection reason (sent to the player)
-	Auto      bool       `json:"auto,omitempty"`   // approved automatically (already a streamer in the game)
+	Auto      bool       `json:"auto,omitempty"`   // approved automatically
 }
 
 const (
@@ -150,7 +150,7 @@ func (s *RequestStore) Get(u, id string) (Request, bool) {
 }
 
 // Decide marks a pending request approved / rejected (fails when already decided).
-func (s *RequestStore) Decide(u, id, status, role, reason string) (Request, error) {
+func (s *RequestStore) Decide(u, id, status, role, reason string, automatic bool) (Request, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, r := range s.list {
@@ -159,24 +159,12 @@ func (s *RequestStore) Decide(u, id, status, role, reason string) (Request, erro
 				return *r, errors.New("permintaan ini sudah diproses")
 			}
 			now := time.Now().UTC()
+			r.Auto = automatic
 			r.Status, r.Role, r.Reason, r.DecidedAt = status, role, reason, &now
 			return *r, s.saveLocked()
 		}
 	}
 	return Request{}, errors.New("permintaan tidak ditemukan")
-}
-
-// MarkAuto flags a request as approved automatically.
-func (s *RequestStore) MarkAuto(u, id string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, r := range s.list {
-		if r.Universe == u && r.ID == id {
-			r.Auto = true
-			s.saveLocked()
-			return
-		}
-	}
 }
 
 // PendingFor reports a pending request of this Discord user (to stop double submits).

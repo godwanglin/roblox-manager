@@ -377,7 +377,7 @@ function RegisterModal({ open, onClose, cfg, universe, onDone, initial }: {
                 text={check.group.ok ? `Anggota · ${check.group.role}` : check.group.error} />
               {check.summit && (
                 <CheckRow ok={check.summit.ok} warn={!check.summit.ok} icon={Mountain} title="Summit"
-                  text={check.summit.error ? check.summit.error : `${check.summit.count} summit${check.summit.min ? ` · minimal ${check.summit.min} untuk daftar lewat Discord` : ""}`} />
+                  text={check.summit.error ? check.summit.error : `${check.summit.count} summit${check.summit.min ? ` · persetujuan otomatis mulai ${check.summit.min} summit` : ""}`} />
               )}
               <CheckRow ok={check.tiktok.ok} warn={check.tiktok.status === "unknown"} icon={Music2} title="TikTok"
                 text={check.tiktok.status === "ok" ? `@${check.tiktok.username}${check.tiktok.nickname ? ` · ${check.tiktok.nickname}` : ""}` : check.tiktok.message} />

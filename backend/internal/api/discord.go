@@ -130,7 +130,7 @@ func (s *Server) changeDiscordChannel(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if apps.Claim.ChannelID == id || apps.Live.ChannelID == id || apps.Welcome.ChannelID == id || apps.Goodbye.ChannelID == id || apps.Invite.ChannelID == id || apps.Boosters.ChannelID == id || (apps.RolePanel != nil && apps.RolePanel.ChannelID == id) || (apps.Help != nil && apps.Help.Messages[id] != "") {
+		if apps.Panel.ChannelID == id || apps.Claim.ChannelID == id || apps.Live.ChannelID == id || apps.Welcome.ChannelID == id || apps.Goodbye.ChannelID == id || apps.Invite.ChannelID == id || apps.Boosters.ChannelID == id || (apps.RolePanel != nil && apps.RolePanel.ChannelID == id) || (apps.Help != nil && apps.Help.Messages[id] != "") {
 			writeErr(w, 409, "Putuskan koneksi kanal di Apps atau Ticket sebelum menghapusnya.")
 			return
 		}
